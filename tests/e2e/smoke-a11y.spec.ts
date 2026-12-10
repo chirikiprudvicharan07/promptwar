@@ -61,7 +61,9 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
     await page.getByRole("button", { name: "Create account" }).click();
     await page.getByLabel("Email").fill("confirmation@example.test");
     await page.getByLabel("Password").fill("valid-password-123");
-    await page.getByRole("button", { name: "Create account" }).last().click();
+    const createAccountButton = page.getByRole("button", { name: "Create account" }).last();
+    await expect(createAccountButton).toBeEnabled();
+    await createAccountButton.click();
 
     await expect(page.getByRole("status")).toContainText(/check your email to confirm/i);
     expect(confirmationRedirect).toBe("https://lost-and-found-detective-roan.vercel.app/auth");
