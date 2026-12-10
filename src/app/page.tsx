@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ShieldCheck, Sparkles, MapPin, ArrowRight } from "lucide-react";
 import { CaseBoard } from "@/components/CaseBoard";
+import { GuidedDemoPanel } from "@/components/GuidedDemoPanel";
 
 export default function HomePage() {
   return (
@@ -74,6 +75,8 @@ export default function HomePage() {
           </p>
         </article>
       </section>
+
+      <GuidedDemoPanel />
 
       <CaseBoard />
     </div>

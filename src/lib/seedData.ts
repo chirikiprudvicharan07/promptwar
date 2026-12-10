@@ -69,6 +69,22 @@ export async function seedDetectiveScenarios(params: {
       lng: -122.4014,
       label: "Central Transit Hub — Main Concourse",
     },
+    routeStops: [
+      {
+        order: 1,
+        label: "Civic Library — North Entrance",
+        lat: 37.7786,
+        lng: -122.4159,
+        visitedAt: new Date(now - 6 * 3600_000).toISOString(),
+      },
+      {
+        order: 2,
+        label: "Central Transit Hub — Main Concourse",
+        lat: 37.7897,
+        lng: -122.4014,
+        visitedAt: new Date(now - 5 * 3600_000).toISOString(),
+      },
+    ],
     photo: null,
     publicAttributes: {
       category: "WALLET_ID",
@@ -143,6 +159,7 @@ export async function seedDetectiveScenarios(params: {
       "Strong match on brand (Bellroy), colour (Navy Blue), and location within 30 meters at Central Transit Hub 2 hours after loss.",
     distanceKm: 0.03,
     deltaHours: 2,
+    likelyDropZone: "Near Stop 2: Central Transit Hub — Main Concourse",
     status: "OPEN",
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
@@ -298,6 +315,105 @@ export async function seedDetectiveScenarios(params: {
     summary: "Claim rejected after 3 failed ownership verification attempts (confidence LOW).",
     fromState: "VERIFYING",
     toState: "REJECTED",
+    createdAt: FieldValue.serverTimestamp(),
+  });
+
+  // Second close candidate for Best Question demo
+  const silverFoundId = `${p}found-headphones-silver`;
+  batch.set(db.collection("items").doc(silverFoundId), {
+    ownerId: params.finderUid,
+    type: "FOUND",
+    status: "MATCH_FOUND",
+    category: "ELECTRONICS",
+    title: "Silver Sony Wireless Headphones",
+    description: "Found near Civic Library study carrel inside grey felt case.",
+    occurredAt: Timestamp.fromMillis(now - 24 * 3600_000),
+    location: { lat: 37.7788, lng: -122.4161, label: "Civic Library — Study Annex" },
+    photo: {
+      storagePath: `items/${params.finderUid}/${silverFoundId}/photo.webp`,
+      mimeType: "image/webp",
+      altText: "Silver over-ear headphones in a grey felt pouch",
+      hasPhoto: true,
+    },
+    publicAttributes: {
+      category: "ELECTRONICS",
+      brand: "Sony",
+      colour: "Silver",
+      publicSummary: "Silver Sony over-ear headphones in a felt pouch.",
+    },
+    embedding: FieldValue.vector(sonyVector),
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  const silverMatchId = buildMatchId(nearMissLostId, silverFoundId);
+  batch.set(db.collection("matches").doc(silverMatchId), {
+    lostItemId: nearMissLostId,
+    foundItemId: silverFoundId,
+    lostOwnerId: params.loserUid,
+    foundOwnerId: params.finderUid,
+    scores: computeMatchScore({
+      semanticScore: 0.8,
+      visualScore: null,
+      distanceKm: 0.1,
+      deltaHours: 12,
+    }),
+    attributeOverlap: ["Sony brand", "Silver colour", "Civic Library proximity"],
+    attributeConflicts: [],
+    explanation: "Close match on colour, brand, and Civic Library proximity.",
+    distanceKm: 0.1,
+    deltaHours: 12,
+    status: "OPEN",
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  // Fraud Shield flagged claim in NEEDS_REVIEW
+  const shieldClaimId = `${p}fraud-shield-review`;
+  batch.set(db.collection("claims").doc(shieldClaimId), {
+    matchId: `${p}shield-match`,
+    lostItemId: `${p}shield-lost`,
+    foundItemId: fraudFoundId,
+    claimantId: params.loserUid,
+    finderId: params.finderUid,
+    status: "NEEDS_REVIEW",
+    attemptsUsed: 1,
+    questions: [
+      { id: "q1", prompt: "What engraving appears on the back case?" },
+      { id: "q2", prompt: "What image is shown on the lockscreen?" },
+    ],
+    lastConfidenceBand: "MEDIUM",
+    fraudFlags: [
+      {
+        code: "COPIED_PUBLIC_LISTING",
+        reason:
+          'Answer closely copied text from the public listing ("Titanium Smartwatch found at Ferry Terminal waiting bench...").',
+      },
+      {
+        code: "REPEATED_FAILED_CLAIMS",
+        reason: "Claimant has 2 prior failed or rejected claims.",
+      },
+    ],
+    handover: null,
+    idempotencyKeys: [],
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  batch.set(db.collection("claims").doc(shieldClaimId).collection("private").doc("secrets"), {
+    expectedAnswers: [
+      { questionId: "q1", expectedFact: "MARATHON 2025" },
+      { questionId: "q2", expectedFact: "Golden retriever dog" },
+    ],
+    handoverOtpHash: null,
+    attemptHistory: [],
+  });
+  batch.set(db.collection("claims").doc(shieldClaimId).collection("agentEvents").doc("step-1"), {
+    step: 1,
+    toolName: "stateTransition",
+    summary:
+      "Fraud Shield flagged attempt #1 -> NEEDS_REVIEW (copied listing text & prior failures; never auto-banned).",
+    fromState: "VERIFYING",
+    toState: "NEEDS_REVIEW",
     createdAt: FieldValue.serverTimestamp(),
   });
 

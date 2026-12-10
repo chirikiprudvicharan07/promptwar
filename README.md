@@ -21,6 +21,16 @@ An AI-powered Lost & Found platform that matches lost and found belongings using
 
 ---
 
+## What Makes This Different
+
+1. **Detective Case File (`/matches/[id]`):** Every candidate match builds a deterministic evidence dossier—**Evidence For**, **Evidence Against**, **Missing Clues**, **Score Breakdown**, and **Case Timeline**—directly from stored match and event records (never hallucinated prose), while keeping hidden verification clues sealed on the server.
+2. **Best Separating Question (`/api/items/[id]/clarify`):** When top candidates score within 12% or confidence is medium, `selectBestSeparatingQuestion` picks the single non-sensitive public attribute (`colour`, `brand`, `location`, or `timeframe`) that best splits the candidates, excludes any attribute overlapping reserved verification clues, and deterministically re-ranks matches with exact before/after confidence deltas.
+3. **Route-Aware Journey Search (`src/domain/routeScoring.ts`):** Owners can list ordered stops visited with rough times (via accessible text list—no map required). Matching scores found items against every stop and intermediate path segment using point-to-segment distance and timestamp checks in pure code (zero extra AI calls) and highlights the most likely drop zone.
+4. **Stateless Local-Language Voice Reporting (`/api/voice-report`):** Users can speak in any language via browser recording or audio upload; Gemini transcribes and translates the report into editable English fields for review before submission, and the audio buffer is zeroed out in memory and never stored.
+5. **Fraud Shield (`src/domain/fraudShield.ts`):** Deterministically flags repeated failed claims, claims spread across 3+ unrelated items/categories, and answers copying public listing text—routing flagged claims to `NEEDS_REVIEW` with clear explanations for human reviewers without ever auto-banning anyone.
+
+---
+
 ## Architecture Diagram
 
 ```mermaid
@@ -87,6 +97,11 @@ stateDiagram-v2
 | Real-time inbox & FCM push notifications            | `src/services/notificationService.ts`, `src/repositories/notificationRepo.ts`, `src/app/inbox/page.tsx`, `src/app/api/notifications/fcm/route.ts`, `public/firebase-messaging-sw.js` | `tests/integration/handoverAndNotifications.test.ts`                                                                     |
 | Auth, security rules, rate limits, headers          | `src/services/authService.ts`, `src/services/rateLimitService.ts`, `firestore.rules`, `storage.rules`, `next.config.ts`                                                              | `tests/unit/rateLimit.test.ts`, `tests/integration/healthAndAuth.test.ts`, `tests/rules/securityRules.test.ts`           |
 | WCAG 2.2 AA & accessible map alternative            | `src/components/LocationPicker.tsx`, `src/app/globals.css`, `src/app/layout.tsx`                                                                                                     | `tests/e2e/smoke-a11y.spec.ts`, `tests/e2e/recovery-flow.spec.ts`                                                        |
+| Detective Case File                                 | `src/domain/caseFile.ts`, `src/services/caseFileService.ts`, `src/app/api/matches/[id]/case-file/route.ts`, `src/app/matches/[id]/page.tsx`                                          | `tests/unit/caseFile.test.ts`, `tests/integration/caseFileAndClarify.test.ts`                                            |
+| Best Separating Question & Re-ranking               | `src/domain/bestQuestion.ts`, `src/services/clarifyService.ts`, `src/app/api/items/[id]/clarify/route.ts`, `src/components/BestQuestionCard.tsx`                                     | `tests/unit/bestQuestion.test.ts`, `tests/integration/caseFileAndClarify.test.ts`                                        |
+| Route-Aware Journey Search                          | `src/domain/routeScoring.ts`, `src/components/RouteStopsEditor.tsx`, `src/services/matchingService.ts`                                                                               | `tests/unit/routeScoring.test.ts`                                                                                        |
+| Stateless Local-Language Voice Reporting            | `src/ai/transcribeVoiceReport.ts`, `src/app/api/voice-report/route.ts`, `src/components/VoiceRecorderPanel.tsx`                                                                      | `tests/integration/voiceReport.test.ts`                                                                                  |
+| Fraud Shield & 2-Minute Guided Demo                 | `src/domain/fraudShield.ts`, `src/services/verificationService.ts`, `src/app/review/page.tsx`, `src/components/GuidedDemoPanel.tsx`                                                  | `tests/unit/fraudShield.test.ts`                                                                                         |
 
 ---
 
