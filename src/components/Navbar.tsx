@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search, Bell, ShieldCheck, FilePlus2, LogIn, LogOut } from "lucide-react";
+import { Search, Bell, ShieldCheck, FilePlus2, LogOut } from "lucide-react";
 import { useAuth, type JudgeRole } from "./AuthProvider";
 
 const NAV_LINKS = [
@@ -18,19 +18,16 @@ const ROLES: readonly { value: JudgeRole; label: string }[] = [
   { value: "REVIEWER", label: "Reviewer" },
 ];
 
+const DEMO_EMAILS: Record<JudgeRole, string> = {
+  LOSER: "owner@demo.example.com",
+  FINDER: "finder@demo.example.com",
+  REVIEWER: "reviewer@demo.example.com",
+};
+
 export function Navbar() {
   const pathname = usePathname();
-  const {
-    user,
-    loading,
-    configured,
-    activeRole,
-    setActiveRole,
-    demoRoleSwitchEnabled,
-    signInWithGoogle,
-    signOutUser,
-    authError,
-  } = useAuth();
+  const { user, activeRole, setActiveRole, demoRoleSwitchEnabled, signOutUser, authError } =
+    useAuth();
 
   return (
     <header className="border-b border-slate-200 bg-white">
@@ -76,7 +73,7 @@ export function Navbar() {
           {demoRoleSwitchEnabled && (
             <div className="flex items-center gap-2">
               <label htmlFor="judge-role-select" className="text-xs font-semibold text-slate-700">
-                View as
+                Demo user
               </label>
               <select
                 id="judge-role-select"
@@ -93,9 +90,7 @@ export function Navbar() {
             </div>
           )}
 
-          {loading ? (
-            <span className="text-sm text-slate-600">Checking session…</span>
-          ) : user ? (
+          {user ? (
             <div className="flex items-center gap-2">
               <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
                 {user.displayName || `Detective ${user.uid.slice(0, 6)}`}
@@ -109,22 +104,11 @@ export function Navbar() {
                 <span>Sign out</span>
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void signInWithGoogle()}
-              disabled={!configured}
-              title={
-                configured
-                  ? "Sign in with Google"
-                  : "Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to enable Google Sign-In"
-              }
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-700 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
-            >
-              <LogIn className="h-4 w-4" aria-hidden="true" />
-              <span>Sign in with Google</span>
-            </button>
-          )}
+          ) : demoRoleSwitchEnabled ? (
+            <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
+              {DEMO_EMAILS[activeRole]}
+            </span>
+          ) : null}
         </div>
       </div>
 

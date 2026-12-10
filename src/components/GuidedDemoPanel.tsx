@@ -47,8 +47,8 @@ export function GuidedDemoPanel() {
       <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
         <h3 className="text-sm font-semibold text-slate-900">Sample demo identities</h3>
         <p className="mt-1 text-xs text-slate-600">
-          These reserved example.com addresses are fictional labels for the walkthrough, not login
-          accounts or credentials.
+          Pick a persona from the header to explore the corresponding perspective. These are sample
+          identities, not login accounts or credentials.
         </p>
         <ul className="mt-2 grid gap-2 text-sm text-slate-800 sm:grid-cols-3">
           <li>
@@ -83,8 +83,8 @@ export function GuidedDemoPanel() {
         })}
       </ol>
       <p className="mt-4 rounded-lg bg-white/80 p-3 text-xs leading-relaxed text-slate-700">
-        To try live reports, matching, or verification, use <strong>Sign in with Google</strong> in
-        the header. Live access requires Google OAuth to be enabled for this Supabase project.
+        This deployment is in read-only demo mode. The persona selector changes the sample identity
+        shown in the header; it does not sign in, access live records, or submit data.
       </p>
     </section>
   );

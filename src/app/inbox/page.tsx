@@ -139,7 +139,8 @@ export default function InboxPage() {
 
       {!user && !authLoading ? (
         <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-700">
-          Sign in with Google to receive live match, verification, handover, and recovery alerts.
+          Personal notifications are unavailable in read-only demo mode. The homepage walkthrough
+          explains the in-app alert flow.
         </p>
       ) : notifications.length === 0 ? (
         <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-700">

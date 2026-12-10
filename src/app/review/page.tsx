@@ -87,7 +87,8 @@ export default function ReviewPage() {
 
       {!user && !authLoading && (
         <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
-          Sign in with Google to review pending claims for your found items.
+          The live review queue is unavailable in read-only demo mode. The homepage walkthrough
+          shows how uncertain claims are routed for human review.
         </p>
       )}
 

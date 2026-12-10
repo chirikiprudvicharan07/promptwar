@@ -2,28 +2,25 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 test.describe("Phase 1 UI & Accessibility Smoke", () => {
-  test("shows fictional demo emails and does not duplicate the signed-out report notice", async ({
+  test("shows demo personas without login prompts and keeps reports read-only", async ({
     page,
   }) => {
     await page.goto("/");
-    await expect(page.getByText("owner@demo.example.com")).toBeVisible();
-    await expect(page.getByText("finder@demo.example.com")).toBeVisible();
-    await expect(page.getByText("reviewer@demo.example.com")).toBeVisible();
-    await expect(page.getByText(/not login accounts or credentials/i)).toBeVisible();
+    await expect(page.getByRole("banner").getByText("owner@demo.example.com")).toBeVisible();
+    await expect(page.getByRole("main").getByText("owner@demo.example.com")).toBeVisible();
+    await expect(page.getByRole("main").getByText("finder@demo.example.com")).toBeVisible();
+    await expect(page.getByRole("main").getByText("reviewer@demo.example.com")).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText(/not login accounts or credentials/i)
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /sign in with google/i })).toHaveCount(0);
+    await page.getByLabel("Demo user").selectOption("FINDER");
+    await expect(page.getByRole("banner").getByText("finder@demo.example.com")).toBeVisible();
 
     await page.goto("/report?type=LOST");
-    await page.getByLabel("Short Title *").fill("Blue notebook");
-    await page.getByLabel("Detailed Description *").fill("Blue notebook with a fabric cover.");
-    await page.getByLabel(/place description/i).fill("Central Library");
-    await page.getByLabel("Latitude *").fill("37.77");
-    await page.getByLabel("Longitude *").fill("-122.41");
-    await page.getByRole("button", { name: /confirm entered location/i }).click();
-    await page.getByRole("button", { name: /submit report/i }).click();
-
-    await expect(
-      page.getByText("Please sign in with Google before submitting a report.")
-    ).toHaveCount(0);
-    await expect(page.getByText(/sign in with google to submit/i)).toBeVisible();
+    await expect(page.getByText(/read-only demo: reports are not submitted/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Read-Only Demo" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /sign in with google/i })).toHaveCount(0);
   });
 
   test("GPS selection uses a fresh high-accuracy fix and shows its reported accuracy", async ({

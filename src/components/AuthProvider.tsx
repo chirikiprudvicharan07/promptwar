@@ -14,7 +14,6 @@ interface AuthContextValue {
   activeRole: JudgeRole;
   setActiveRole: (role: JudgeRole) => void;
   demoRoleSwitchEnabled: boolean;
-  signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   getIdToken: () => Promise<string | null>;
   authError: string | null;
@@ -96,25 +95,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => subscription.unsubscribe();
   }, [configured]);
 
-  async function signInWithGoogle(): Promise<void> {
-    setAuthError(null);
-    if (!configured) {
-      setAuthError(
-        "Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY."
-      );
-      return;
-    }
-    try {
-      const { error } = await getSupabaseBrowserClient().auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.origin },
-      });
-      if (error) throw error;
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Failed to sign in with Google.");
-    }
-  }
-
   async function signOutUser(): Promise<void> {
     setAuthError(null);
     if (!configured) return;
@@ -141,7 +121,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         activeRole,
         setActiveRole,
         demoRoleSwitchEnabled,
-        signInWithGoogle,
         signOutUser,
         getIdToken,
         authError,

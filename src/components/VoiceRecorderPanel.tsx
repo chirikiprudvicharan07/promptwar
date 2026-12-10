@@ -44,7 +44,7 @@ export function VoiceRecorderPanel({
     setStatus("Transcribing & translating with Gemini (audio discarded right after)…");
     try {
       const token = await getIdToken();
-      if (!token) throw new Error("Sign in with Google to use voice reporting.");
+      if (!token) throw new Error("Voice reporting is unavailable in read-only demo mode.");
 
       const formData = new FormData();
       formData.append("audio", blob, filename);

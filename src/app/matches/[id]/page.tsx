@@ -64,7 +64,8 @@ export default function MatchCaseFilePage({ params }: { params: Promise<{ id: st
   if (!user) {
     return (
       <section className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-700">
-        Sign in with Google to inspect this Detective Case File.
+        Live case files are unavailable in read-only demo mode. Review the illustrative case
+        walkthrough on the homepage.
       </section>
     );
   }

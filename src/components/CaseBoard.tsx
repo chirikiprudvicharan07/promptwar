@@ -114,8 +114,8 @@ export function CaseBoard() {
   if (!user) {
     return (
       <section className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-700">
-        Sign in with Google above to browse reported cases, trigger matches, and test both Loser and
-        Finder workflows.
+        Live case records are unavailable in this read-only demo. Use the sample personas and
+        walkthrough above to explore the Owner, Finder, and Reviewer flows.
       </section>
     );
   }

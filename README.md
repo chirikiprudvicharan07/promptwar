@@ -175,7 +175,7 @@ npm run build          # Next.js production standalone build
    ```bash
    SEED_LOSER_UID=<uid> SEED_FINDER_UID=<uid> npm run seed
    ```
-   The homepage also includes a **read-only judge walkthrough** that requires no login and writes no data. Its sample wallet scenario is illustrative, not a live report or generated result. To test live cases and workflows, sign in with Google and use **"Load Sample Judge Cases"** on the Case Board (`ENABLE_DEMO_ROLE_SWITCH=true`).
+   The homepage includes a **read-only judge walkthrough** with Owner, Finder, and Reviewer sample personas. These personas are illustrative labels only, not accounts; this deployment does not expose a sign-in flow or write demo data.
 
 ### 4. Google Cloud Run & Secret Manager Deployment
 
@@ -201,4 +201,4 @@ npm run build          # Next.js production standalone build
 - **Vector Search Index Dependency:** Similarity search requires the migration's pgvector extension and HNSW index to be applied to the Supabase database.
 - **Live Key Requirement:** Real AI extraction, embeddings, Google OAuth, Supabase database/storage/realtime, and Map rendering require valid project credentials in `.env.local` or Secret Manager; automated tests mock external services at the adapter/network boundary for deterministic CI execution.
 - **Push notifications:** Browser push/FCM has been retired; inbox notifications are delivered in-app through Supabase Realtime.
-- **Read-only judge demo:** The homepage shows fictional owner/finder/reviewer identities using reserved `example.com` addresses. These are labels only—not Supabase accounts or login credentials—and the walkthrough makes no database writes.
+- **Read-only judge demo:** The homepage shows fictional owner/finder/reviewer identities using reserved `example.com` addresses. Choose a persona in the header to change the displayed sample email. These are labels only—not Supabase accounts or login credentials—and the walkthrough makes no database writes.

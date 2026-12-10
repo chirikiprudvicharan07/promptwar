@@ -33,7 +33,7 @@ interface ItemFormProps {
 
 export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
   const router = useRouter();
-  const { user, getIdToken, signInWithGoogle, configured } = useAuth();
+  const { user, getIdToken } = useAuth();
 
   const [type, setType] = useState<ItemType>(initialType);
   const [category, setCategory] = useState<ItemCategory>("ELECTRONICS");
@@ -160,15 +160,10 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
           role="note"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
         >
-          <span>Sign in with Google to submit a lost or found report.</span>
-          <button
-            type="button"
-            onClick={() => void signInWithGoogle()}
-            disabled={!configured}
-            className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:bg-slate-400"
-          >
-            Sign in with Google
-          </button>
+          <span>
+            Read-only demo: reports are not submitted. Use the sample personas on the homepage to
+            explore the walkthrough.
+          </span>
         </div>
       )}
 
@@ -339,7 +334,7 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
         </p>
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || !user}
           className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:bg-slate-400"
         >
           {submitting ? (
@@ -350,7 +345,7 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
           ) : (
             <Upload className="h-4 w-4" aria-hidden="true" />
           )}
-          <span>{submitting ? "Processing…" : "Submit Report"}</span>
+          <span>{submitting ? "Processing…" : user ? "Submit Report" : "Read-Only Demo"}</span>
         </button>
       </div>
     </form>

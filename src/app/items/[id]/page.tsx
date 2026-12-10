@@ -142,9 +142,10 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
   if (!user) {
     return (
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h1 className="text-xl font-bold text-slate-900">Sign in required</h1>
+        <h1 className="text-xl font-bold text-slate-900">Live item view unavailable</h1>
         <p className="mt-2 text-sm text-slate-700">
-          Sign in with Google to inspect item records, matches, and verification workflows.
+          Protected item records are not available in read-only demo mode. Review the homepage
+          walkthrough to explore the sample matching and verification flow.
         </p>
       </section>
     );
