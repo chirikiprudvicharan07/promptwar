@@ -29,6 +29,8 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       NEXT_PUBLIC_E2E_AUTH_MOCK: "true",
+      NEXT_PUBLIC_SUPABASE_URL: "https://ci-placeholder.supabase.co",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "ci-placeholder",
     },
   },
 });
