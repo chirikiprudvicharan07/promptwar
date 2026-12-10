@@ -36,7 +36,7 @@ An AI-powered Lost & Found platform that matches lost and found belongings using
 ```mermaid
 flowchart LR
   UI["Next.js App Router UI (WCAG 2.2 AA)"] --> API["Next.js Route Handlers (/api/*)"]
-  UI --> Maps["Google Maps JS API (Lazy importLibrary)"]
+  UI --> Maps["Leaflet + OpenStreetMap tiles"]
   UI --> ClientSB["Supabase Auth + Realtime"]
 
   API --> Auth["authService (Supabase access-token verification + Ownership)"]
@@ -114,7 +114,7 @@ stateDiagram-v2
 | **Supabase Auth**                            | Google OAuth sign-in and verified access-token validation on protected API routes.                                                                                                          |
 | **Supabase Storage**                         | Stores server-sanitized WebP photos in a private bucket, served via short-lived signed URLs only when authorized.                                                                           |
 | **Supabase Realtime**                        | Streams authenticated users' inbox notifications from Postgres Changes.                                                                                                                     |
-| **Google Maps Platform**                     | Lazy-loaded interactive pin picker via `@googlemaps/js-api-loader` (`importLibrary`), paired with a full keyboard/screen-reader text & coordinate alternative.                              |
+| **OpenStreetMap**                            | Interactive Leaflet map with OpenStreetMap tiles and attribution; no API key required.                                                                                                      |
 | **Google Cloud Run & Secret Manager**        | Single-container Next.js standalone deployment binding Gemini, Supabase server key, and OTP pepper secrets at runtime.                                                                      |
 
 ---
@@ -135,7 +135,7 @@ stateDiagram-v2
 - Visible high-contrast `:focus-visible` outlines and `prefers-reduced-motion` CSS + Tailwind `motion-reduce:` support.
 - `aria-live="polite"` status regions for upload/AI progress, `AgentTimeline`, and notification inbox updates.
 - Gemini-generated `imageAltText` for every uploaded item photo.
-- Full text alternative to Google Maps (landmark preset dropdown, place description, latitude/longitude inputs, and optional device GPS button).
+- Accessible Leaflet/OpenStreetMap picker with place description, latitude/longitude inputs, landmark examples, and device GPS button.
 - Device location requests a fresh high-accuracy fix; the reported accuracy radius is shown, and reports require an explicit location choice instead of silently defaulting to a fixed city coordinate. Device/browser accuracy still varies.
 - Verified with `@axe-core/playwright` (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`).
 
@@ -147,7 +147,7 @@ stateDiagram-v2
 
 ```bash
 cp .env.example .env.local
-# Fill in the Supabase, Gemini, pepper, and optional Google Maps values documented in .env.example
+# Fill in the Supabase, Gemini, and pepper values documented in .env.example
 npm ci
 ```
 
@@ -186,11 +186,10 @@ npm run build          # Next.js production standalone build
    gcloud secrets create SUPABASE_SERVICE_ROLE_KEY --replication-policy="automatic"
    ```
    Configure the Supabase URL and public anon key as deployment variables, and the service-role key only as a server runtime secret.
-2. Restrict `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in Google Cloud Console by HTTP referrer (`https://<your-cloud-run-url>/*`) and limit it to **Maps JavaScript API** only.
-3. Deploy via Cloud Build:
+2. Deploy via Cloud Build:
    ```bash
    gcloud builds submit --config cloudbuild.yaml \
-     --substitutions=_SUPABASE_URL="https://<project-ref>.supabase.co",_NEXT_PUBLIC_SUPABASE_URL="https://<project-ref>.supabase.co",_NEXT_PUBLIC_SUPABASE_ANON_KEY="...",_NEXT_PUBLIC_GOOGLE_MAPS_API_KEY="..."
+     --substitutions=_SUPABASE_URL="https://<project-ref>.supabase.co",_NEXT_PUBLIC_SUPABASE_URL="https://<project-ref>.supabase.co",_NEXT_PUBLIC_SUPABASE_ANON_KEY="..."
    ```
 
 ---
@@ -199,6 +198,6 @@ npm run build          # Next.js production standalone build
 
 - **In-Memory Rate Limiter:** `rateLimitService.ts` uses an in-process sliding window per Cloud Run container instance. For multi-instance strict global throttling at scale, back it with Redis/Memorystore or Cloud Armor.
 - **Vector Search Index Dependency:** Similarity search requires the migration's pgvector extension and HNSW index to be applied to the Supabase database.
-- **Live Key Requirement:** Real AI extraction, embeddings, Google OAuth, Supabase database/storage/realtime, and Map rendering require valid project credentials in `.env.local` or Secret Manager; automated tests mock external services at the adapter/network boundary for deterministic CI execution.
+- **Live Key Requirement:** Real AI extraction, embeddings, Google OAuth, and Supabase database/storage/realtime require valid project credentials in `.env.local` or Secret Manager; map tiles are served by OpenStreetMap and require network access but no app API key. Automated tests mock external services at the adapter/network boundary for deterministic CI execution.
 - **Push notifications:** Browser push/FCM has been retired; inbox notifications are delivered in-app through Supabase Realtime.
 - **Read-only judge demo:** The homepage shows fictional owner/finder/reviewer identities using reserved `example.com` addresses. Choose a persona in the header to change the displayed sample email. These are labels only—not Supabase accounts or login credentials—and the walkthrough makes no database writes.

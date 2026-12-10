@@ -8,8 +8,6 @@ steps:
       - "NEXT_PUBLIC_SUPABASE_URL=${_NEXT_PUBLIC_SUPABASE_URL}"
       - "--build-arg"
       - "NEXT_PUBLIC_SUPABASE_ANON_KEY=${_NEXT_PUBLIC_SUPABASE_ANON_KEY}"
-      - "--build-arg"
-      - "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=${_NEXT_PUBLIC_GOOGLE_MAPS_API_KEY}"
       - "."
 
   - name: "gcr.io/cloud-builders/docker"
@@ -35,7 +33,6 @@ substitutions:
   _SUPABASE_URL: ""
   _NEXT_PUBLIC_SUPABASE_URL: ""
   _NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
-  _NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ""
 
 images:
   - "${_REGION}-docker.pkg.dev/${PROJECT_ID}/lost-and-found/app:${SHORT_SHA}"

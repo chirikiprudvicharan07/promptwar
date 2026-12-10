@@ -21,8 +21,6 @@ const serverEnvSchema = z.object({
 const clientEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().default(""),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().default(""),
-  NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: z.string().default(""),
-  NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID: z.string().default("DEMO_MAP_ID"),
   NEXT_PUBLIC_ENABLE_DEMO_ROLE_SWITCH: z
     .enum(["true", "false"])
     .default("true")
@@ -48,8 +46,6 @@ export function getClientEnv(): ClientEnv {
   return clientEnvSchema.parse({
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
-    NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID: process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID,
     NEXT_PUBLIC_ENABLE_DEMO_ROLE_SWITCH: process.env.NEXT_PUBLIC_ENABLE_DEMO_ROLE_SWITCH,
   });
 }

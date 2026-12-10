@@ -44,6 +44,13 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
     await expect(page.getByLabel("Longitude *")).toHaveValue("-122.4194");
     await expect(page.getByText(/device-reported accuracy: approximately 14 m/i)).toBeVisible();
     await expect(page.getByText(/estimated radius, not a guarantee/i)).toBeVisible();
+
+    await page.getByRole("button", { name: /open interactive map/i }).click();
+    const map = page.getByRole("region", { name: /interactive openstreetmap location picker/i });
+    await expect(map).toBeVisible();
+    await expect(page.getByText(/map loaded\. click to place a pin/i)).toBeVisible();
+    await map.click({ position: { x: 120, y: 120 } });
+    await expect(page.getByText(/pinned coordinates/i)).toBeVisible();
   });
 
   test("home and shell pages render with security headers and pass WCAG 2.2 AA axe checks", async ({
@@ -73,6 +80,10 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
         await expect(page.getByLabel(/short title/i)).toBeVisible();
         await expect(page.getByLabel(/place description/i)).toBeVisible();
         await page.getByRole("button", { name: /open interactive map/i }).click();
+        await expect(
+          page.getByRole("region", { name: /interactive openstreetmap location picker/i })
+        ).toBeVisible();
+        await expect(page.getByText(/openstreetmap contributors/i).last()).toBeVisible();
       }
       const axeRoute = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

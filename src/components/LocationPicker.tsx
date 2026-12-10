@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, MapPin, Navigation } from "lucide-react";
 import type { GeoLocation } from "@/domain/schemas";
-import { getClientEnv } from "@/config/env";
+import type * as Leaflet from "leaflet";
 
 const LOCATION_PRESETS: readonly GeoLocation[] = [
   { label: "Central Transit Hub — Main Concourse", lat: 37.7897, lng: -122.4014 },
@@ -34,111 +34,151 @@ export function LocationPicker({ value, onChange, onConfirmChange }: LocationPic
     lng: value.label ? String(value.lng) : "",
   });
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapInstanceRef = useRef<google.maps.Map | null>(null);
-  const markerInstanceRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
+  const mapInstanceRef = useRef<Leaflet.Map | null>(null);
+  const markerInstanceRef = useRef<Leaflet.Marker | null>(null);
   const latestValueRef = useRef(value);
+  const coordinateDraftRef = useRef(coordinateDraft);
   const onChangeRef = useRef(onChange);
+  const onConfirmChangeRef = useRef(onConfirmChange);
 
   useEffect(() => {
     latestValueRef.current = value;
   }, [value]);
 
   useEffect(() => {
+    coordinateDraftRef.current = coordinateDraft;
+  }, [coordinateDraft]);
+
+  useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
 
-  const env = getClientEnv();
-  const hasMapsKey = Boolean(env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY);
+  useEffect(() => {
+    onConfirmChangeRef.current = onConfirmChange;
+  }, [onConfirmChange]);
 
   useEffect(() => {
-    if (!showMap) {
-      mapInstanceRef.current = null;
-      markerInstanceRef.current = null;
-      return;
-    }
-    if (!hasMapsKey || !mapContainerRef.current) return;
+    if (!showMap || !mapContainerRef.current) return;
 
     let cancelled = false;
+    let map: Leaflet.Map | null = null;
 
-    async function loadGoogleMap() {
-      setMapStatus("Loading interactive Google Map…");
+    function selectMapLocation(lat: number, lng: number) {
+      const nextLat = Number(lat.toFixed(6));
+      const nextLng = Number(lng.toFixed(6));
+      setCoordinateDraft({ lat: String(nextLat), lng: String(nextLng) });
+      setGpsAccuracy(null);
+      onChangeRef.current({
+        lat: nextLat,
+        lng: nextLng,
+        label: `Pinned location (${nextLat}, ${nextLng})`,
+      });
+      onConfirmChangeRef.current(true);
+      setMapStatus(`Pinned coordinates ${nextLat}, ${nextLng}`);
+    }
+
+    async function loadOpenStreetMap() {
+      setMapStatus("Loading interactive map…");
       try {
-        const { Loader } = await import("@googlemaps/js-api-loader");
-        const loader = new Loader({
-          apiKey: env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
-          version: "weekly",
-        });
-
-        const [{ Map }, { AdvancedMarkerElement }] = await Promise.all([
-          loader.importLibrary("maps"),
-          loader.importLibrary("marker"),
-        ]);
-
+        const L = await import("leaflet");
         if (cancelled || !mapContainerRef.current) return;
 
+        const currentCoordinates = coordinateDraftRef.current;
+        const hasCoordinates = Boolean(currentCoordinates.lat && currentCoordinates.lng);
         const initial = latestValueRef.current;
-        const center = { lat: initial.lat, lng: initial.lng };
-        const map = new Map(mapContainerRef.current, {
-          center,
-          zoom: 14,
-          mapId: env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID",
-        });
+        const initialPosition: Leaflet.LatLngExpression = hasCoordinates
+          ? [initial.lat, initial.lng]
+          : [20, 0];
 
-        const marker = new AdvancedMarkerElement({
-          map,
-          position: center,
-          title: initial.label || "Selected location",
-        });
-
+        map = L.map(mapContainerRef.current, { scrollWheelZoom: true }).setView(
+          initialPosition,
+          hasCoordinates ? 15 : 2
+        );
         mapInstanceRef.current = map;
-        markerInstanceRef.current = marker;
+        const activeMap = map;
 
-        map.addListener("click", (e: google.maps.MapMouseEvent) => {
-          if (!e.latLng) return;
-          const nextLat = Number(e.latLng.lat().toFixed(6));
-          const nextLng = Number(e.latLng.lng().toFixed(6));
-          setCoordinateDraft({ lat: String(nextLat), lng: String(nextLng) });
-          setGpsAccuracy(null);
-          marker.position = { lat: nextLat, lng: nextLng };
-          onChangeRef.current({
-            lat: nextLat,
-            lng: nextLng,
-            label: `Pinned location (${nextLat}, ${nextLng})`,
-          });
-          onConfirmChange(true);
-          setMapStatus(`Pinned coordinates ${nextLat}, ${nextLng}`);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>',
+        }).addTo(map);
+
+        const markerIcon = L.divIcon({
+          className: "",
+          html: '<span class="location-map-marker" aria-hidden="true"></span>',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
         });
 
-        setMapStatus("Map loaded. Click anywhere on the map to adjust the pin.");
+        if (hasCoordinates) {
+          markerInstanceRef.current = L.marker(initialPosition, {
+            icon: markerIcon,
+            draggable: true,
+            keyboard: true,
+            title: initial.label || "Selected location",
+          }).addTo(activeMap);
+          markerInstanceRef.current.on("dragend", (event: Leaflet.LeafletEvent) => {
+            const position = (event.target as Leaflet.Marker).getLatLng();
+            selectMapLocation(position.lat, position.lng);
+          });
+        }
+
+        map.on("click", (event) => {
+          const position = event.latlng;
+          if (markerInstanceRef.current) {
+            markerInstanceRef.current.setLatLng(position);
+          } else {
+            markerInstanceRef.current = L.marker(position, {
+              icon: markerIcon,
+              draggable: true,
+              keyboard: true,
+              title: "Selected location",
+            }).addTo(activeMap);
+            markerInstanceRef.current.on("dragend", (dragEvent: Leaflet.LeafletEvent) => {
+              const dragged = (dragEvent.target as Leaflet.Marker).getLatLng();
+              selectMapLocation(dragged.lat, dragged.lng);
+            });
+          }
+          selectMapLocation(position.lat, position.lng);
+        });
+
+        setMapStatus(
+          "Map loaded. Click to place a pin, or drag the pin to fine-tune its location."
+        );
       } catch (err) {
         if (!cancelled) {
           setMapStatus(
             err instanceof Error
-              ? `Could not load Google Maps (${err.message}). Use the text location fields below.`
-              : "Could not load Google Maps. Use the text location fields below."
+              ? `Could not load the map (${err.message}). Use GPS or enter coordinates below.`
+              : "Could not load the map. Use GPS or enter coordinates below."
           );
         }
       }
     }
 
-    void loadGoogleMap();
+    void loadOpenStreetMap();
     return () => {
       cancelled = true;
+      map?.remove();
+      mapInstanceRef.current = null;
+      markerInstanceRef.current = null;
     };
-  }, [
-    showMap,
-    hasMapsKey,
-    env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
-    env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID,
-    onConfirmChange,
-  ]);
+  }, [showMap]);
 
   useEffect(() => {
-    if (!showMap || !mapInstanceRef.current || !markerInstanceRef.current) return;
-    const pos = { lat: value.lat, lng: value.lng };
-    markerInstanceRef.current.position = pos;
-    mapInstanceRef.current.panTo(pos);
-  }, [showMap, value.lat, value.lng]);
+    if (
+      !showMap ||
+      !mapInstanceRef.current ||
+      !markerInstanceRef.current ||
+      !coordinateDraft.lat ||
+      !coordinateDraft.lng
+    ) {
+      return;
+    }
+    const position: Leaflet.LatLngExpression = [value.lat, value.lng];
+    markerInstanceRef.current.setLatLng(position);
+    mapInstanceRef.current.panTo(position);
+  }, [showMap, value.lat, value.lng, coordinateDraft.lat, coordinateDraft.lng]);
 
   function useCurrentBrowserLocation() {
     if (!navigator.geolocation) {
@@ -375,19 +415,16 @@ export function LocationPicker({ value, onChange, onConfirmChange }: LocationPic
 
       {showMap && (
         <div className="space-y-2">
-          {hasMapsKey ? (
-            <div
-              ref={mapContainerRef}
-              role="region"
-              aria-label="Interactive Google Map location picker"
-              className="h-64 w-full rounded-lg border border-slate-300 bg-slate-200"
-            />
-          ) : (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              <code>NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</code> is not set. Use the landmark preset or
-              latitude/longitude inputs above as the accessible text alternative.
-            </p>
-          )}
+          <div
+            ref={mapContainerRef}
+            role="region"
+            aria-label="Interactive OpenStreetMap location picker"
+            className="h-64 w-full rounded-lg border border-slate-300 bg-slate-200"
+          />
+          <p className="text-xs text-slate-600">
+            Map data &copy; OpenStreetMap contributors. Click or drag the marker to select a
+            location.
+          </p>
         </div>
       )}
 
