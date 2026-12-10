@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   updateClaimReviewStatus: vi.fn(),
   appendAgentEvent: vi.fn(),
   listAgentEvents: vi.fn(),
+  listClaimsForParticipant: vi.fn(),
   createNotification: vi.fn(),
   getUserFcmTokens: vi.fn(),
 }));
@@ -89,6 +90,7 @@ vi.mock("@/repositories/claimRepo", async () => {
     updateClaimReviewStatus: mocks.updateClaimReviewStatus,
     appendAgentEvent: mocks.appendAgentEvent,
     listAgentEvents: mocks.listAgentEvents,
+    listClaimsForParticipant: mocks.listClaimsForParticipant,
   };
 });
 
@@ -113,6 +115,7 @@ describe("Phase 4 verification and recovery agent integration", () => {
     mocks.getUserFcmTokens.mockResolvedValue([]);
     mocks.createNotification.mockResolvedValue({ id: "notif-1" });
     mocks.appendAgentEvent.mockResolvedValue({ id: "ev-1" });
+    mocks.listClaimsForParticipant.mockResolvedValue([]);
   });
 
   it("POST /api/claims creates challenge without leaking expectedAnswers or found photo", async () => {
@@ -269,6 +272,14 @@ describe("Phase 4 verification and recovery agent integration", () => {
     mocks.listAgentEvents.mockResolvedValue([]);
     mocks.getItemById.mockResolvedValue({
       id: "found-1",
+      title: "Navy Bellroy Wallet",
+      description: "Found at transit hub bench.",
+      publicAttributes: {
+        category: "WALLET_ID",
+        brand: "Bellroy",
+        colour: "Navy",
+        publicSummary: "Navy bifold wallet.",
+      },
       photo: { storagePath: "items/finder-1/f1/photo.webp", hasPhoto: true },
     });
 

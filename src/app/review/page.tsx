@@ -129,6 +129,24 @@ export default function ReviewPage() {
               </Link>
             </div>
 
+            {claim.fraudFlags && claim.fraudFlags.length > 0 && (
+              <div
+                role="note"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"
+              >
+                <p className="font-bold">
+                  Fraud Shield Flags (Routed to Human Review, Never Auto-Banned):
+                </p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  {claim.fraudFlags.map((flag) => (
+                    <li key={flag.code}>
+                      <span className="font-semibold">{flag.code}:</span> {flag.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {claim.finderId === user?.uid && (
               <div className="space-y-3 border-t border-slate-100 pt-3">
                 <div>

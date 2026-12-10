@@ -88,13 +88,23 @@ export function VerificationPanel({
       {claim.status === "NEEDS_REVIEW" && (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          className="space-y-1.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
         >
-          <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            Verification confidence was uncertain. This claim has been routed to the finder /
-            reviewer in the Review Queue.
-          </span>
+          <p className="flex items-start gap-2">
+            <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {claim.fraudFlags && claim.fraudFlags.length > 0
+                ? "Fraud Shield flagged this claim for human review (accounts are never auto-banned)."
+                : "Verification confidence was uncertain. This claim has been routed to the finder / reviewer in the Review Queue."}
+            </span>
+          </p>
+          {claim.fraudFlags && claim.fraudFlags.length > 0 && (
+            <ul className="list-disc pl-8 text-xs">
+              {claim.fraudFlags.map((f) => (
+                <li key={f.code}>{f.reason}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

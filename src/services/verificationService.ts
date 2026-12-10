@@ -3,6 +3,7 @@ import { getServerEnv } from "@/config/env";
 import { MATCHING_CONFIG } from "@/config/matching";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/domain/errors";
 import { decryptOtpForClaimant } from "@/domain/handover";
+import { evaluateFraudShield } from "@/domain/fraudShield";
 import { assertTransition } from "@/domain/stateMachine";
 import { evaluateVerificationAttempt } from "@/domain/verification";
 import { runRecoveryAgentTurn } from "@/ai/recoveryAgent";
@@ -248,13 +249,42 @@ export async function submitClaimAnswers(params: {
 
   const nextAttemptsUsed = claim.attemptsUsed + 1;
   const evaluation = evaluateVerificationAttempt(grade.overallConfidence, nextAttemptsUsed);
-  assertTransition("VERIFYING", evaluation.nextState, "SYSTEM");
+
+  const [priorClaims, foundItem] = await Promise.all([
+    listClaimsForParticipant(params.user.uid),
+    getItemById(claim.foundItemId),
+  ]);
+
+  const fraudResult = evaluateFraudShield({
+    currentClaimId: claim.id,
+    claimantPriorClaims: priorClaims.map((c) => ({
+      id: c.id,
+      foundItemId: c.foundItemId,
+      status: c.status,
+      attemptsUsed: c.attemptsUsed,
+    })),
+    submittedAnswers: params.answers,
+    publicListingTexts: foundItem
+      ? [foundItem.title, foundItem.description, foundItem.publicAttributes.publicSummary]
+      : [],
+  });
+
+  // Fraud Shield sends flagged claims to human review (never auto-bans anyone)
+  const finalState =
+    fraudResult.flagged && evaluation.nextState !== "REJECTED"
+      ? "NEEDS_REVIEW"
+      : evaluation.nextState;
+  const finalOutcome =
+    fraudResult.flagged && evaluation.outcome !== "REJECTED" ? "NEEDS_REVIEW" : evaluation.outcome;
+
+  assertTransition("VERIFYING", finalState, "SYSTEM");
 
   await updateClaimVerification({
     claimId: claim.id,
-    status: evaluation.nextState,
+    status: finalState,
     attemptsUsed: nextAttemptsUsed,
     lastConfidenceBand: toConfidenceBand(grade.overallConfidence),
+    fraudFlags: fraudResult.flagged ? fraudResult.flags : undefined,
     idempotencyKey: params.idempotencyKey,
     attemptRecord: {
       submittedAt: new Date().toISOString(),
@@ -264,25 +294,29 @@ export async function submitClaimAnswers(params: {
     },
   });
 
-  if (evaluation.nextState !== "VERIFYING") {
+  if (finalState !== "VERIFYING") {
     await Promise.all([
-      updateItemStatus(claim.lostItemId, evaluation.nextState),
-      updateItemStatus(claim.foundItemId, evaluation.nextState),
+      updateItemStatus(claim.lostItemId, finalState),
+      updateItemStatus(claim.foundItemId, finalState),
     ]);
   }
 
   const existingEvents = await listAgentEvents(claim.id);
   const nextStep = (existingEvents[existingEvents.length - 1]?.step ?? 0) + 1;
 
+  const summaryMsg = fraudResult.flagged
+    ? `Fraud Shield flagged attempt #${nextAttemptsUsed} -> NEEDS_REVIEW: ${fraudResult.explanation}`
+    : `Server graded attempt #${nextAttemptsUsed} (${toConfidenceBand(grade.overallConfidence)} confidence) -> ${finalState}.`;
+
   await appendAgentEvent(claim.id, {
     step: nextStep,
     toolName: "stateTransition",
-    summary: `Server graded attempt #${nextAttemptsUsed} (${toConfidenceBand(grade.overallConfidence)} confidence) -> ${evaluation.nextState}.`,
+    summary: summaryMsg,
     fromState: "VERIFYING",
-    toState: evaluation.nextState,
+    toState: finalState,
   });
 
-  if (evaluation.outcome === "VERIFIED") {
+  if (finalOutcome === "VERIFIED") {
     await Promise.all([
       sendUserNotification({
         userId: claim.claimantId,
@@ -299,15 +333,19 @@ export async function submitClaimAnswers(params: {
         claimId: claim.id,
       }),
     ]);
-  } else if (evaluation.outcome === "NEEDS_REVIEW") {
+  } else if (finalOutcome === "NEEDS_REVIEW") {
     await sendUserNotification({
       userId: claim.finderId,
       type: "VERIFICATION_RESULT",
-      title: "Claim needs your human review",
-      body: "Verification confidence was uncertain. Review the claim in your Review Queue.",
+      title: fraudResult.flagged
+        ? "Claim flagged by Fraud Shield for review"
+        : "Claim needs your human review",
+      body: fraudResult.flagged
+        ? `Routed to human review: ${fraudResult.explanation}`
+        : "Verification confidence was uncertain. Review the claim in your Review Queue.",
       claimId: claim.id,
     });
-  } else if (evaluation.outcome === "REJECTED") {
+  } else if (finalOutcome === "REJECTED") {
     await sendUserNotification({
       userId: claim.claimantId,
       type: "VERIFICATION_RESULT",

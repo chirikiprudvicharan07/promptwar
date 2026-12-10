@@ -17,6 +17,8 @@ export interface HandoverPublicInfo {
   otpExpiresAt: string;
 }
 
+import type { FraudFlag } from "@/domain/fraudShield";
+
 export interface StoredClaim {
   id: string;
   matchId: string;
@@ -28,6 +30,7 @@ export interface StoredClaim {
   attemptsUsed: number;
   questions: ChallengeQuestionPublic[];
   lastConfidenceBand: "HIGH" | "MEDIUM" | "LOW" | null;
+  fraudFlags?: FraudFlag[];
   handover: HandoverPublicInfo | null;
   idempotencyKeys: string[];
   createdAt: string;
@@ -77,6 +80,7 @@ function docToClaim(id: string, data: FirebaseFirestore.DocumentData): StoredCla
     attemptsUsed: Number(data.attemptsUsed ?? 0),
     questions: Array.isArray(data.questions) ? (data.questions as ChallengeQuestionPublic[]) : [],
     lastConfidenceBand: (data.lastConfidenceBand as StoredClaim["lastConfidenceBand"]) ?? null,
+    fraudFlags: Array.isArray(data.fraudFlags) ? (data.fraudFlags as FraudFlag[]) : undefined,
     handover: handoverRaw
       ? {
           venueName: String(handoverRaw.venueName ?? ""),
@@ -170,6 +174,7 @@ export async function updateClaimVerification(params: {
   status: RecoveryState;
   attemptsUsed: number;
   lastConfidenceBand: StoredClaim["lastConfidenceBand"];
+  fraudFlags?: FraudFlag[];
   idempotencyKey?: string;
   attemptRecord: PrivateClaimSecrets["attemptHistory"][number];
 }): Promise<void> {
@@ -185,6 +190,9 @@ export async function updateClaimVerification(params: {
     lastConfidenceBand: params.lastConfidenceBand,
     updatedAt: now,
   };
+  if (params.fraudFlags && params.fraudFlags.length > 0) {
+    claimUpdate.fraudFlags = params.fraudFlags;
+  }
   if (params.idempotencyKey) {
     claimUpdate.idempotencyKeys = FieldValue.arrayUnion(params.idempotencyKey);
   }
