@@ -32,6 +32,43 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
     await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
   });
 
+  test("email confirmation from local or production uses the canonical production callback", async ({
+    page,
+  }) => {
+    let confirmationRedirect = "";
+    await page.route("**/*", async (route) => {
+      if (!new URL(route.request().url()).pathname.endsWith("/auth/v1/signup")) {
+        await route.continue();
+        return;
+      }
+      confirmationRedirect = new URL(route.request().url()).searchParams.get("redirect_to") ?? "";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "confirmation-test-user",
+          aud: "authenticated",
+          role: "authenticated",
+          email: "confirmation@example.test",
+          app_metadata: { provider: "email", providers: ["email"] },
+          user_metadata: {},
+          identities: [],
+          created_at: "2026-12-10T00:00:00.000Z",
+        }),
+      });
+    });
+
+    await page.goto("/auth");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByLabel("Email").fill("confirmation@example.test");
+    await page.getByLabel("Password").fill("valid-password-123");
+    await page.getByRole("button", { name: "Create account" }).last().click();
+
+    await expect(page.getByRole("status")).toContainText(/check your email to confirm/i);
+    expect(confirmationRedirect).toBe("https://lost-and-found-detective-roan.vercel.app/auth");
+    expect(confirmationRedirect).not.toContain("localhost");
+  });
+
   test("completes the clearly labeled simulated recovery walkthrough", async ({ page }) => {
     const apiRequests: string[] = [];
     page.on("request", (request) => {

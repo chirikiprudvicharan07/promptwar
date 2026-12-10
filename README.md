@@ -164,7 +164,7 @@ npm run build          # Next.js production standalone build
 
 ### 3. Supabase Project Setup
 
-1. Create a Supabase project and enable **Authentication → Providers → Email**. Set a secure password policy and add the local and deployed app URLs (including `/auth`) to the allowed redirect URLs.
+1. Create a Supabase project and enable **Authentication → Providers → Email**. Set the **Site URL** to `https://lost-and-found-detective-roan.vercel.app` and add `https://lost-and-found-detective-roan.vercel.app/auth` plus `http://localhost:3000/auth` to **Authentication → URL Configuration → Redirect URLs**. Confirmation emails always target `NEXT_PUBLIC_SITE_URL`; local sign-up therefore returns to production by default. Set `NEXT_PUBLIC_SITE_URL=http://localhost:3000` in `.env.local` only when intentionally testing the entire confirmation flow locally.
 2. Apply the schema and policies:
    ```bash
    npx supabase link --project-ref <project-ref>

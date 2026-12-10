@@ -133,7 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data, error } = await getSupabaseBrowserClient().auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${window.location.origin}/auth` },
+      options: { emailRedirectTo: new URL("/auth", env.NEXT_PUBLIC_SITE_URL).toString() },
     });
     if (error) {
       setAuthError(error.message);
