@@ -1,4 +1,4 @@
-import { getAdminAuth } from "@/repositories/firebaseAdmin";
+import { getSupabaseAdminClient } from "@/repositories/supabaseClients";
 import { ForbiddenError, UnauthorizedError } from "@/domain/errors";
 
 export interface AuthenticatedUser {
@@ -7,7 +7,7 @@ export interface AuthenticatedUser {
 }
 
 /**
- * Verifies the Firebase ID token from the Authorization: Bearer <token> header.
+ * Verifies the Supabase access token from the Authorization: Bearer <token> header.
  * Never exposes email or phone numbers in the returned user context across users.
  */
 export async function requireAuth(request: Request): Promise<AuthenticatedUser> {
@@ -22,17 +22,21 @@ export async function requireAuth(request: Request): Promise<AuthenticatedUser> 
   }
 
   try {
-    const decoded = await getAdminAuth().verifyIdToken(token, true);
+    const { data, error } = await getSupabaseAdminClient().auth.getUser(token);
+    if (error || !data.user) {
+      throw new UnauthorizedError("Invalid or expired Supabase access token.");
+    }
     const displayName =
-      typeof decoded.name === "string" && decoded.name.trim().length > 0
-        ? decoded.name.trim()
-        : `Detective ${decoded.uid.slice(0, 6)}`;
+      typeof data.user.user_metadata.full_name === "string" &&
+      data.user.user_metadata.full_name.trim().length > 0
+        ? data.user.user_metadata.full_name.trim()
+        : `Detective ${data.user.id.slice(0, 6)}`;
     return {
-      uid: decoded.uid,
+      uid: data.user.id,
       displayName,
     };
   } catch {
-    throw new UnauthorizedError("Invalid or expired Firebase ID token.");
+    throw new UnauthorizedError("Invalid or expired Supabase access token.");
   }
 }
 

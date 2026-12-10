@@ -48,8 +48,8 @@ export default function HomePage() {
           </div>
           <h3 className="text-base font-semibold text-slate-900">1. Staged Matching</h3>
           <p className="mt-1.5 text-sm text-slate-700">
-            Deterministic category, time, and distance filters narrow candidates before Firestore
-            vector search and top-5 Gemini visual comparison.
+            Deterministic category, time, and distance filters narrow candidates before pgvector
+            search and top-5 Gemini visual comparison.
           </p>
         </article>
 

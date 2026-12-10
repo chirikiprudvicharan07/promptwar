@@ -1,51 +1,29 @@
-import Link from "next/link";
-import { Compass, Mic, Route, FileSearch, Sparkles, ShieldAlert } from "lucide-react";
+import { Compass, Search, ShieldCheck, ShieldAlert, KeyRound } from "lucide-react";
 
 const DEMO_STEPS = [
   {
-    step: "1. Voice Report (0:00–0:25)",
-    title: "Local-Language Voice Intake",
+    title: "Candidate matching",
     detail:
-      "Open Report Item, speak in any language (or attach audio), review the English translation, and notice audio is discarded immediately.",
-    href: "/report?type=LOST",
-    cta: "Try Voice Reporting",
-    icon: Mic,
+      "A lost navy wallet and a found navy card holder share category, approximate time, and area. PostgreSQL/pgvector narrows candidates before the comparison stage.",
+    icon: Search,
   },
   {
-    step: "2. Route-Aware Search (0:25–0:50)",
-    title: "Journey Stops & Drop Zone",
+    title: "Private ownership check",
     detail:
-      "Add ordered journey stops with times on a Lost report (no map required). Matching scores candidates along the entire path.",
-    href: "/report?type=LOST",
-    cta: "Add Route Stops",
-    icon: Route,
+      "The public listing never reveals the hidden lining mark. The claimant must provide it during verification; the server evaluates the answer without publishing the clue.",
+    icon: ShieldCheck,
   },
   {
-    step: "3. Detective Case File (0:50–1:15)",
-    title: "Evidence For, Against & Missing Clues",
+    title: "Fraud review",
     detail:
-      "Click 'Load Sample Judge Cases' below, open the Wallet or Headphones item, and inspect its deterministic Case File.",
-    href: "/#case-board-heading",
-    cta: "Open Case Board",
-    icon: FileSearch,
-  },
-  {
-    step: "4. Best Question (1:15–1:40)",
-    title: "Narrow Close Candidates",
-    detail:
-      "On the seeded Headphones case, answer the Detective's separating colour question to see confidence deltas update live.",
-    href: "/#case-board-heading",
-    cta: "Inspect Headphones Case",
-    icon: Sparkles,
-  },
-  {
-    step: "5. Fraud Shield & Handover (1:40–2:00)",
-    title: "Human Review & 6-Digit OTP",
-    detail:
-      "Visit Review Queue to inspect Fraud Shield flags (never auto-banned), then claim & verify the seeded Wallet to test OTP handover.",
-    href: "/review",
-    cta: "Open Review Queue",
+      "Repeated failures or answers copied from public listing text can flag a claim for human review instead of automatically banning the claimant.",
     icon: ShieldAlert,
+  },
+  {
+    title: "Safe handover",
+    detail:
+      "After verification, the app can propose a staffed public meeting place and confirm collection with a one-time code.",
+    icon: KeyRound,
   },
 ] as const;
 
@@ -58,40 +36,37 @@ export function GuidedDemoPanel() {
       <div className="flex items-center gap-2">
         <Compass className="h-5 w-5 text-amber-800" aria-hidden="true" />
         <h2 id="guided-demo-heading" className="text-lg font-bold text-slate-900">
-          2-Minute Guided Judge Demo (All 5 Detective Features)
+          Read-Only Judge Demo — No Login Required
         </h2>
       </div>
-      <p className="mt-1 text-xs text-slate-700">
-        Sign in with Google, click &ldquo;Load Sample Judge Cases&rdquo; on the Case Board, and
-        follow steps 1–5 to test both Loser and Finder perspectives from one account.
+      <p className="mt-1 text-sm text-slate-700">
+        Illustrative walkthrough only: these are sample scenario details, not live user reports or
+        generated AI results. Nothing is written to the database.
       </p>
 
-      <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {DEMO_STEPS.map((item) => {
+      <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {DEMO_STEPS.map((item, index) => {
           const Icon = item.icon;
           return (
             <li
-              key={item.step}
-              className="flex flex-col justify-between rounded-xl border border-amber-200 bg-white p-4 shadow-sm"
+              key={item.title}
+              className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm"
             >
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900">
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{item.step}</span>
-                </div>
-                <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
-                <p className="text-xs text-slate-700">{item.detail}</p>
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold text-amber-900">
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {index + 1}. {item.title}
+                </span>
               </div>
-              <Link
-                href={item.href}
-                className="mt-3 inline-block text-xs font-semibold text-amber-800 underline hover:text-amber-950"
-              >
-                {item.cta} →
-              </Link>
+              <p className="text-sm leading-relaxed text-slate-700">{item.detail}</p>
             </li>
           );
         })}
       </ol>
+      <p className="mt-4 rounded-lg bg-white/80 p-3 text-xs leading-relaxed text-slate-700">
+        To try live reports, matching, or verification, use <strong>Sign in with Google</strong> in
+        the header. Live access requires Google OAuth to be enabled for this Supabase project.
+      </p>
     </section>
   );
 }

@@ -1,5 +1,5 @@
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { getAdminDb } from "./firebaseAdmin";
+import { getSupabaseAdminClient } from "./supabaseClients";
+import { throwIfSupabaseError } from "./supabaseResult";
 
 export type NotificationType =
   "MATCH_FOUND" | "VERIFICATION_RESULT" | "HANDOVER_PROPOSED" | "RECOVERED";
@@ -17,82 +17,65 @@ export interface StoredNotification {
   createdAt: string;
 }
 
-const NOTIFICATIONS_COLLECTION = "notifications";
-const USERS_COLLECTION = "users";
+type NotificationRow = Record<string, unknown>;
 
-function toIso(val: unknown): string {
-  if (val instanceof Timestamp) return val.toDate().toISOString();
-  if (typeof val === "string") return val;
-  return new Date().toISOString();
+function toNotification(row: NotificationRow): StoredNotification {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    claimId: typeof row.claim_id === "string" ? row.claim_id : undefined,
+    itemId: typeof row.item_id === "string" ? row.item_id : undefined,
+    matchId: typeof row.match_id === "string" ? row.match_id : undefined,
+    type: row.type as NotificationType,
+    title: String(row.title ?? ""),
+    body: String(row.body ?? ""),
+    read: Boolean(row.read),
+    createdAt: String(row.created_at),
+  };
 }
 
 export async function createNotification(
   input: Omit<StoredNotification, "id" | "read" | "createdAt">
 ): Promise<StoredNotification> {
-  const ref = getAdminDb().collection(NOTIFICATIONS_COLLECTION).doc();
-  const nowIso = new Date().toISOString();
-  await ref.set({
-    ...input,
-    read: false,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  return {
-    id: ref.id,
-    ...input,
-    read: false,
-    createdAt: nowIso,
-  };
-}
-
-export async function getUserFcmTokens(userId: string): Promise<string[]> {
-  const doc = await getAdminDb().collection(USERS_COLLECTION).doc(userId).get();
-  if (!doc.exists) return [];
-  const tokens = doc.data()?.fcmTokens;
-  return Array.isArray(tokens) ? (tokens as string[]) : [];
-}
-
-export async function registerUserFcmToken(
-  userId: string,
-  displayName: string,
-  token: string
-): Promise<void> {
-  await getAdminDb()
-    .collection(USERS_COLLECTION)
-    .doc(userId)
-    .set(
-      {
-        displayName,
-        fcmTokens: FieldValue.arrayUnion(token),
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
+  const { data, error } = await getSupabaseAdminClient()
+    .from("notifications")
+    .insert({
+      user_id: input.userId,
+      claim_id: input.claimId ?? null,
+      item_id: input.itemId ?? null,
+      match_id: input.matchId ?? null,
+      type: input.type,
+      title: input.title,
+      body: input.body,
+    })
+    .select("*")
+    .single();
+  throwIfSupabaseError(error, "notification creation");
+  return toNotification(data as NotificationRow);
 }
 
 export async function listUserNotifications(
   userId: string,
   limit = 30
 ): Promise<StoredNotification[]> {
-  const snap = await getAdminDb()
-    .collection(NOTIFICATIONS_COLLECTION)
-    .where("userId", "==", userId)
-    .orderBy("createdAt", "desc")
-    .limit(limit)
-    .get();
+  const { data, error } = await getSupabaseAdminClient()
+    .from("notifications")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  throwIfSupabaseError(error, "notification listing");
+  return ((data ?? []) as NotificationRow[]).map(toNotification);
+}
 
-  return snap.docs.map((doc) => {
-    const d = doc.data();
-    return {
-      id: doc.id,
-      userId: String(d.userId ?? ""),
-      claimId: typeof d.claimId === "string" ? d.claimId : undefined,
-      itemId: typeof d.itemId === "string" ? d.itemId : undefined,
-      matchId: typeof d.matchId === "string" ? d.matchId : undefined,
-      type: d.type as NotificationType,
-      title: String(d.title ?? ""),
-      body: String(d.body ?? ""),
-      read: Boolean(d.read),
-      createdAt: toIso(d.createdAt),
-    };
-  });
+export async function markNotificationRead(userId: string, notificationId: string): Promise<void> {
+  const { data, error } = await getSupabaseAdminClient()
+    .from("notifications")
+    .update({ read: true })
+    .eq("id", notificationId)
+    .eq("user_id", userId)
+    .select("id")
+    .maybeSingle();
+  throwIfSupabaseError(error, "notification update");
+  if (!data) throw new Error("Notification not found for this user.");
 }

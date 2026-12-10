@@ -1,18 +1,14 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from "firebase/auth";
-import {
-  getClientAuth,
-  getGoogleProvider,
-  isFirebaseConfigured,
-} from "@/repositories/firebaseClient";
+import type { User } from "@supabase/supabase-js";
+import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/repositories/supabaseClients";
 import { getClientEnv } from "@/config/env";
 
 export type JudgeRole = "LOSER" | "FINDER" | "REVIEWER";
 
 interface AuthContextValue {
-  user: User | null;
+  user: AuthenticatedClientUser | null;
   loading: boolean;
   configured: boolean;
   activeRole: JudgeRole;
@@ -24,9 +20,15 @@ interface AuthContextValue {
   authError: string | null;
 }
 
+export interface AuthenticatedClientUser {
+  uid: string;
+  displayName: string;
+  accessToken?: string;
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function resolvePlaywrightMockUser(): User | null {
+function resolvePlaywrightMockUser(): AuthenticatedClientUser | null {
   if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK !== "true" || typeof window === "undefined") {
     return null;
   }
@@ -38,13 +40,13 @@ function resolvePlaywrightMockUser(): User | null {
   return {
     uid: mock.uid,
     displayName: mock.displayName,
-    getIdToken: async () => mock.token,
-  } as unknown as User;
+    accessToken: mock.token,
+  };
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const configured = isFirebaseConfigured();
-  const [user, setUser] = useState<User | null>(null);
+  const configured = isSupabaseConfigured();
+  const [user, setUser] = useState<AuthenticatedClientUser | null>(null);
   const [loading, setLoading] = useState(configured);
   const [activeRole, setActiveRole] = useState<JudgeRole>("LOSER");
   const [authError, setAuthError] = useState<string | null>(null);
@@ -72,32 +74,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const auth = getClientAuth();
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      (firebaseUser) => {
-        setUser(firebaseUser);
-        setLoading(false);
-      },
-      (err) => {
-        setAuthError(err.message);
-        setLoading(false);
-      }
-    );
+    const supabase = getSupabaseBrowserClient();
+    void supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (data.session?.user) setUser(toAuthenticatedUser(data.session.user));
+      })
+      .catch((err: unknown) => {
+        setAuthError(err instanceof Error ? err.message : "Could not restore Supabase session.");
+      })
+      .finally(() => setLoading(false));
 
-    return () => unsubscribe();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ? toAuthenticatedUser(session.user) : null);
+      setLoading(false);
+    });
+
+    return () => subscription.unsubscribe();
   }, [configured]);
 
   async function signInWithGoogle(): Promise<void> {
     setAuthError(null);
     if (!configured) {
       setAuthError(
-        "Firebase Web SDK keys are not configured. Set NEXT_PUBLIC_FIREBASE_* in .env.local."
+        "Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY."
       );
       return;
     }
     try {
-      await signInWithPopup(getClientAuth(), getGoogleProvider());
+      const { error } = await getSupabaseBrowserClient().auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) throw error;
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Failed to sign in with Google.");
     }
@@ -106,12 +118,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function signOutUser(): Promise<void> {
     setAuthError(null);
     if (!configured) return;
-    await signOut(getClientAuth());
+    const { error } = await getSupabaseBrowserClient().auth.signOut();
+    if (error) setAuthError(error.message);
   }
 
   const getIdToken = useCallback(async (): Promise<string | null> => {
     if (!user) return null;
-    return user.getIdToken();
+    if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK === "true" && user.accessToken) {
+      return user.accessToken;
+    }
+    const { data, error } = await getSupabaseBrowserClient().auth.getSession();
+    if (error) throw error;
+    return data.session?.access_token ?? null;
   }, [user]);
 
   return (
@@ -132,6 +150,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {children}
     </AuthContext.Provider>
   );
+}
+
+function toAuthenticatedUser(user: User): AuthenticatedClientUser {
+  const displayName =
+    typeof user.user_metadata.full_name === "string"
+      ? user.user_metadata.full_name
+      : typeof user.user_metadata.name === "string"
+        ? user.user_metadata.name
+        : "";
+  return { uid: user.id, displayName };
 }
 
 export function useAuth(): AuthContextValue {

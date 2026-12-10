@@ -10,14 +10,14 @@ An AI-powered Lost & Found platform that matches lost and found belongings using
 
 **Solution:**
 
-1. **Multimodal Intake + Privacy Split:** Gemini extracts structured attributes (`category`, `brand`, `colour`, `distinguishingMarks`, `visibleText`, `sensitiveDetails`) and caches a 768-dimension `gemini-embedding-2` vector once at intake. Sensitive details and raw found-item photos stay isolated in server-only Firestore subcollections and private Cloud Storage paths.
+1. **Multimodal Intake + Privacy Split:** Gemini extracts structured attributes (`category`, `brand`, `colour`, `distinguishingMarks`, `visibleText`, `sensitiveDetails`) and caches a 768-dimension `gemini-embedding-2` vector once at intake. Sensitive details are isolated in server-only PostgreSQL tables and raw found-item photos in a private Supabase Storage bucket.
 2. **Three-Stage Cost-Controlled Matching:**
    - **Stage 1:** Deterministic filter by opposite type, category, active status, Haversine distance (`<= 25 km`), and time window (found after lost, with 120-minute clock/recall tolerance).
-   - **Stage 2:** Firestore Vector Search (`findNearest`, `COSINE`) on survivors.
+   - **Stage 2:** PostgreSQL `pgvector` cosine search on category/type candidates.
    - **Stage 3:** Top-5 candidates sent to Gemini for visual + attribute comparison and a plain-language _"why this matched"_ breakdown.
    - **Scoring:** `0.35` semantic + `0.30` visual + `0.20` location + `0.15` time (automatically re-normalized when no photo is available; configured in [matching.ts](src/config/matching.ts)).
 3. **Zero-Leakage Verification & Agentic Recovery:** A Gemini function-calling agent uses strictly allow-listed tools (`searchCandidates`, `compareItems`, `askClarifyingQuestion`, `createChallenge`, `notifyUser`, `proposeHandover`), while TypeScript code enforces every state transition, attempt cap (`3`), and verification confidence threshold.
-4. **Safe Public Handover & Real-Time Alerts:** Suggests a staffed public venue near the midpoint, confirms recovery using a constant-time HMAC-SHA256 6-digit OTP (encrypted for the verified claimant only), and delivers alerts via Firestore `onSnapshot` + Firebase Cloud Messaging without sharing emails or phone numbers.
+4. **Safe Public Handover & Real-Time Alerts:** Suggests a staffed public venue near the midpoint, confirms recovery using a constant-time HMAC-SHA256 6-digit OTP (encrypted for the verified claimant only), and delivers inbox alerts with Supabase Realtime without sharing emails or phone numbers.
 
 ---
 
@@ -37,19 +37,18 @@ An AI-powered Lost & Found platform that matches lost and found belongings using
 flowchart LR
   UI["Next.js App Router UI (WCAG 2.2 AA)"] --> API["Next.js Route Handlers (/api/*)"]
   UI --> Maps["Google Maps JS API (Lazy importLibrary)"]
-  UI --> ClientFB["Firebase Client SDK (Google Auth, Firestore onSnapshot, FCM)"]
+  UI --> ClientSB["Supabase Auth + Realtime"]
 
-  API --> Auth["authService (Firebase ID Token + Ownership)"]
+  API --> Auth["authService (Supabase access-token verification + Ownership)"]
   API --> Rate["rateLimitService (Sliding Window)"]
   API --> Svc["Domain Services (item, matching, verification, handover, notification)"]
 
   Svc --> Domain["Pure Domain Layer (filters, scoring, stateMachine, verification, handover, schemas)"]
-  Svc --> Repo["Repositories (Firestore, Storage, FCM)"]
+  Svc --> Repo["Repositories (PostgreSQL, Storage)"]
   Svc --> AI["Gemini Adapters (@google/genai: gemini-3.8-flash & gemini-embedding-2)"]
 
-  Repo --> FS["Cloud Firestore (Public Docs + Private Subcollections + 768-dim Vector Index)"]
-  Repo --> GCS["Cloud Storage (EXIF-stripped WebP + Signed URLs)"]
-  Repo --> FCM["Firebase Cloud Messaging"]
+  Repo --> DB["Supabase PostgreSQL (RLS + private tables + pgvector HNSW)"]
+  Repo --> Storage["Private Supabase Storage (EXIF-stripped WebP + signed URLs)"]
 ```
 
 ---
@@ -86,22 +85,22 @@ stateDiagram-v2
 
 ## Requirements Traceability
 
-| Requirement                                         | Source Files                                                                                                                                                                         | Tests                                                                                                                    |
-| :-------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| Report lost/found + EXIF-stripped uploads           | `src/app/report/page.tsx`, `src/components/ItemForm.tsx`, `src/lib/imageCompression.ts`, `src/lib/imageSanitizer.ts`, `src/app/api/uploads/route.ts`, `src/app/api/items/route.ts`   | `tests/unit/imageSanitizer.test.ts`, `tests/unit/schemas.test.ts`, `tests/integration/itemsAndUploads.test.ts`           |
-| Gemini structured JSON extraction & embeddings      | `src/ai/extractItem.ts`, `src/ai/embedItem.ts`, `src/ai/promptSafety.ts`                                                                                                             | `tests/unit/promptSafety.test.ts`, `tests/integration/itemsAndUploads.test.ts`                                           |
-| 3-stage matching pipeline & weight re-normalization | `src/config/matching.ts`, `src/domain/filters.ts`, `src/domain/scoring.ts`, `src/ai/compareItems.ts`, `src/services/matchingService.ts`, `src/components/MatchCard.tsx`              | `tests/unit/filters.test.ts`, `tests/unit/scoring.test.ts`, `tests/integration/matchingPipeline.test.ts`                 |
-| Ownership verification & hidden attribute isolation | `src/domain/verification.ts`, `src/ai/verifyChallenge.ts`, `src/services/verificationService.ts`, `src/components/VerificationPanel.tsx`, `src/app/review/page.tsx`                  | `tests/unit/verification.test.ts`, `tests/integration/verificationAndAgent.test.ts`, `tests/rules/securityRules.test.ts` |
-| Explicit state machine & bounded recovery agent     | `src/domain/stateMachine.ts`, `src/ai/recoveryAgent.ts`, `src/components/AgentTimeline.tsx`, `src/app/claims/[id]/page.tsx`                                                          | `tests/unit/stateMachine.test.ts`, `tests/integration/verificationAndAgent.test.ts`                                      |
-| Safe public handover + 6-digit OTP                  | `src/domain/handover.ts`, `src/services/handoverService.ts`, `src/components/HandoverPanel.tsx`, `src/app/api/claims/[id]/handover/route.ts`                                         | `tests/unit/handover.test.ts`, `tests/integration/handoverAndNotifications.test.ts`, `tests/e2e/recovery-flow.spec.ts`   |
-| Real-time inbox & FCM push notifications            | `src/services/notificationService.ts`, `src/repositories/notificationRepo.ts`, `src/app/inbox/page.tsx`, `src/app/api/notifications/fcm/route.ts`, `public/firebase-messaging-sw.js` | `tests/integration/handoverAndNotifications.test.ts`                                                                     |
-| Auth, security rules, rate limits, headers          | `src/services/authService.ts`, `src/services/rateLimitService.ts`, `firestore.rules`, `storage.rules`, `next.config.ts`                                                              | `tests/unit/rateLimit.test.ts`, `tests/integration/healthAndAuth.test.ts`, `tests/rules/securityRules.test.ts`           |
-| WCAG 2.2 AA & accessible map alternative            | `src/components/LocationPicker.tsx`, `src/app/globals.css`, `src/app/layout.tsx`                                                                                                     | `tests/e2e/smoke-a11y.spec.ts`, `tests/e2e/recovery-flow.spec.ts`                                                        |
-| Detective Case File                                 | `src/domain/caseFile.ts`, `src/services/caseFileService.ts`, `src/app/api/matches/[id]/case-file/route.ts`, `src/app/matches/[id]/page.tsx`                                          | `tests/unit/caseFile.test.ts`, `tests/integration/caseFileAndClarify.test.ts`                                            |
-| Best Separating Question & Re-ranking               | `src/domain/bestQuestion.ts`, `src/services/clarifyService.ts`, `src/app/api/items/[id]/clarify/route.ts`, `src/components/BestQuestionCard.tsx`                                     | `tests/unit/bestQuestion.test.ts`, `tests/integration/caseFileAndClarify.test.ts`                                        |
-| Route-Aware Journey Search                          | `src/domain/routeScoring.ts`, `src/components/RouteStopsEditor.tsx`, `src/services/matchingService.ts`                                                                               | `tests/unit/routeScoring.test.ts`                                                                                        |
-| Stateless Local-Language Voice Reporting            | `src/ai/transcribeVoiceReport.ts`, `src/app/api/voice-report/route.ts`, `src/components/VoiceRecorderPanel.tsx`                                                                      | `tests/integration/voiceReport.test.ts`                                                                                  |
-| Fraud Shield & 2-Minute Guided Demo                 | `src/domain/fraudShield.ts`, `src/services/verificationService.ts`, `src/app/review/page.tsx`, `src/components/GuidedDemoPanel.tsx`                                                  | `tests/unit/fraudShield.test.ts`                                                                                         |
+| Requirement                                         | Source Files                                                                                                                                                                       | Tests                                                                                                                        |
+| :-------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| Report lost/found + EXIF-stripped uploads           | `src/app/report/page.tsx`, `src/components/ItemForm.tsx`, `src/lib/imageCompression.ts`, `src/lib/imageSanitizer.ts`, `src/app/api/uploads/route.ts`, `src/app/api/items/route.ts` | `tests/unit/imageSanitizer.test.ts`, `tests/unit/schemas.test.ts`, `tests/integration/itemsAndUploads.test.ts`               |
+| Gemini structured JSON extraction & embeddings      | `src/ai/extractItem.ts`, `src/ai/embedItem.ts`, `src/ai/promptSafety.ts`                                                                                                           | `tests/unit/promptSafety.test.ts`, `tests/integration/itemsAndUploads.test.ts`                                               |
+| 3-stage matching pipeline & weight re-normalization | `src/config/matching.ts`, `src/domain/filters.ts`, `src/domain/scoring.ts`, `src/ai/compareItems.ts`, `src/services/matchingService.ts`, `src/components/MatchCard.tsx`            | `tests/unit/filters.test.ts`, `tests/unit/scoring.test.ts`, `tests/integration/matchingPipeline.test.ts`                     |
+| Ownership verification & hidden attribute isolation | `src/domain/verification.ts`, `src/ai/verifyChallenge.ts`, `src/services/verificationService.ts`, `src/components/VerificationPanel.tsx`, `src/app/review/page.tsx`                | `tests/unit/verification.test.ts`, `tests/integration/verificationAndAgent.test.ts`, `tests/rules/supabaseMigration.test.ts` |
+| Explicit state machine & bounded recovery agent     | `src/domain/stateMachine.ts`, `src/ai/recoveryAgent.ts`, `src/components/AgentTimeline.tsx`, `src/app/claims/[id]/page.tsx`                                                        | `tests/unit/stateMachine.test.ts`, `tests/integration/verificationAndAgent.test.ts`                                          |
+| Safe public handover + 6-digit OTP                  | `src/domain/handover.ts`, `src/services/handoverService.ts`, `src/components/HandoverPanel.tsx`, `src/app/api/claims/[id]/handover/route.ts`                                       | `tests/unit/handover.test.ts`, `tests/integration/handoverAndNotifications.test.ts`, `tests/e2e/recovery-flow.spec.ts`       |
+| Real-time inbox                                     | `src/services/notificationService.ts`, `src/repositories/notificationRepo.ts`, `src/app/inbox/page.tsx`                                                                            | `tests/integration/handoverAndNotifications.test.ts`                                                                         |
+| Auth, database/storage RLS, rate limits, headers    | `src/services/authService.ts`, `src/services/rateLimitService.ts`, `supabase/migrations/`, `next.config.ts`                                                                        | `tests/unit/rateLimit.test.ts`, `tests/integration/healthAndAuth.test.ts`, `tests/rules/supabaseMigration.test.ts`           |
+| WCAG 2.2 AA & accessible map alternative            | `src/components/LocationPicker.tsx`, `src/app/globals.css`, `src/app/layout.tsx`                                                                                                   | `tests/e2e/smoke-a11y.spec.ts`, `tests/e2e/recovery-flow.spec.ts`                                                            |
+| Detective Case File                                 | `src/domain/caseFile.ts`, `src/services/caseFileService.ts`, `src/app/api/matches/[id]/case-file/route.ts`, `src/app/matches/[id]/page.tsx`                                        | `tests/unit/caseFile.test.ts`, `tests/integration/caseFileAndClarify.test.ts`                                                |
+| Best Separating Question & Re-ranking               | `src/domain/bestQuestion.ts`, `src/services/clarifyService.ts`, `src/app/api/items/[id]/clarify/route.ts`, `src/components/BestQuestionCard.tsx`                                   | `tests/unit/bestQuestion.test.ts`, `tests/integration/caseFileAndClarify.test.ts`                                            |
+| Route-Aware Journey Search                          | `src/domain/routeScoring.ts`, `src/components/RouteStopsEditor.tsx`, `src/services/matchingService.ts`                                                                             | `tests/unit/routeScoring.test.ts`                                                                                            |
+| Stateless Local-Language Voice Reporting            | `src/ai/transcribeVoiceReport.ts`, `src/app/api/voice-report/route.ts`, `src/components/VoiceRecorderPanel.tsx`                                                                    | `tests/integration/voiceReport.test.ts`                                                                                      |
+| Fraud Shield & 2-Minute Guided Demo                 | `src/domain/fraudShield.ts`, `src/services/verificationService.ts`, `src/app/review/page.tsx`, `src/components/GuidedDemoPanel.tsx`                                                | `tests/unit/fraudShield.test.ts`                                                                                             |
 
 ---
 
@@ -111,19 +110,19 @@ stateDiagram-v2
 | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Gemini API (`@google/genai`)**             | Multimodal structured item extraction (`gemini-3.8-flash` via `GEMINI_FLASH_MODEL`), top-5 item comparison, challenge generation/grading, and allow-listed function-calling recovery agent. |
 | **Gemini Embeddings (`gemini-embedding-2`)** | Generates 768-dimensional unified multimodal embeddings cached on item documents at intake.                                                                                                 |
-| **Cloud Firestore + Vector Search**          | Stores public catalog docs, isolated `private/*` subcollections, agent timelines, real-time notification inbox (`onSnapshot`), and runs pre-filtered `COSINE` `findNearest` vector queries. |
-| **Firebase Authentication**                  | Verifies Google Sign-In users on the client and enforces ID token verification (`verifyIdToken`) on every protected API route.                                                              |
-| **Firebase Cloud Storage**                   | Stores server-sanitized WebP photos behind deny-all rules, served exclusively via short-lived signed URLs (withheld for `FOUND` items until `VERIFIED`).                                    |
-| **Firebase Cloud Messaging (FCM)**           | Registers device push tokens and dispatches background push alerts via `firebase-admin/messaging` + service worker.                                                                         |
+| **Supabase PostgreSQL + pgvector**           | Stores app data, isolates private details, and runs cosine-similarity vector queries with a 768-dimensional HNSW index.                                                                     |
+| **Supabase Auth**                            | Google OAuth sign-in and verified access-token validation on protected API routes.                                                                                                          |
+| **Supabase Storage**                         | Stores server-sanitized WebP photos in a private bucket, served via short-lived signed URLs only when authorized.                                                                           |
+| **Supabase Realtime**                        | Streams authenticated users' inbox notifications from Postgres Changes.                                                                                                                     |
 | **Google Maps Platform**                     | Lazy-loaded interactive pin picker via `@googlemaps/js-api-loader` (`importLibrary`), paired with a full keyboard/screen-reader text & coordinate alternative.                              |
-| **Google Cloud Run & Secret Manager**        | Single-container Next.js standalone deployment (`Dockerfile`, `cloudbuild.yaml`) binding `GEMINI_API_KEY`, `APP_SECRET_PEPPER`, and `FIREBASE_SERVICE_ACCOUNT_JSON` from Secret Manager.    |
+| **Google Cloud Run & Secret Manager**        | Single-container Next.js standalone deployment binding Gemini, Supabase server key, and OTP pepper secrets at runtime.                                                                      |
 
 ---
 
 ## Security Decisions
 
-1. **Zero-Leakage Private Subcollections:** `items/{id}/private/details` and `claims/{id}/private/secrets` are denied (`allow read, write: if false;`) in `firestore.rules` and accessed only via Firebase Admin SDK on the server.
-2. **No Direct Client Storage Reads/Writes:** `storage.rules` denies all client access. Uploads go through `POST /api/uploads` (magic-byte check + 5 MB limit + `sharp` WebP re-encoding that strips EXIF GPS/camera metadata), and `FOUND` item signed URLs are withheld until `VERIFIED`.
+1. **Zero-Leakage Private Tables:** `private_item_details` and `private_claim_secrets` have RLS enabled, no grants for client roles, and are accessed only with the server-only Supabase service-role client.
+2. **No Direct Client Storage Reads/Writes:** The `item-photos` bucket is private. Uploads go through `POST /api/uploads` (magic-byte check + 5 MB limit + `sharp` WebP re-encoding that strips EXIF GPS/camera metadata), and `FOUND` item signed URLs are withheld until `VERIFIED`.
 3. **Prompt Injection Defense:** User text, descriptions, and answers are wrapped in `<untrusted_data>` XML delimiters with closing-tag escaping (`src/ai/promptSafety.ts`), and Gemini is instructed to treat both text and OCR text inside images strictly as inert data. Code—not the LLM—executes state transitions, permissions, and verification thresholds.
 4. **Zero Cross-User PII:** Emails and phone numbers are never stored in item/match/claim records or returned in API responses. Handover uses safe public venues and HMAC-SHA256 6-digit OTPs verified in constant time.
 5. **Security Headers & Rate Limiting:** `next.config.ts` enforces CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Strict-Transport-Security`. `rateLimitService.ts` throttles extraction, matching, upload, and verification endpoints.
@@ -147,7 +146,7 @@ stateDiagram-v2
 
 ```bash
 cp .env.example .env.local
-# Fill in GEMINI_API_KEY, FIREBASE_*, NEXT_PUBLIC_FIREBASE_*, and NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+# Fill in the Supabase, Gemini, pepper, and optional Google Maps values documented in .env.example
 npm ci
 ```
 
@@ -162,22 +161,20 @@ npm run test:e2e       # Playwright full lifecycle E2E + axe WCAG 2.2 AA checks
 npm run build          # Next.js production standalone build
 ```
 
-### 3. Firebase Console / Emulator Setup
+### 3. Supabase Project Setup
 
-1. Deploy security rules & composite/vector indexes:
+1. Create a Supabase project and configure Google under **Authentication → Providers**. Add the local and deployed app URLs to the provider's authorized redirect URLs.
+2. Apply the schema and policies:
    ```bash
-   firebase deploy --only firestore:rules,firestore:indexes,storage
+   npx supabase link --project-ref <project-ref>
+   npx supabase db push
    ```
-2. To run security rules tests against the local Firebase Emulator:
-   ```bash
-   firebase emulators:start --only firestore,storage,auth
-   npm run test:rules
-   ```
-3. Seed realistic demo cases (1 clear match, 1 near miss, 1 fraudulent claim):
+3. Configure the project's URL, public anon key, and server-only service-role key in `.env.local` using `.env.example` as the template. Never expose the service-role key to browser code.
+4. Seed realistic demo cases (1 clear match, 1 near miss, 1 fraudulent claim):
    ```bash
    SEED_LOSER_UID=<uid> SEED_FINDER_UID=<uid> npm run seed
    ```
-   Or sign in with Google in the UI and click **"Load Sample Judge Cases"** on the Case Board (`ENABLE_DEMO_ROLE_SWITCH=true`) to test both Loser and Finder roles from one account.
+   The homepage also includes a **read-only judge walkthrough** that requires no login and writes no data. Its sample wallet scenario is illustrative, not a live report or generated result. To test live cases and workflows, sign in with Google and use **"Load Sample Judge Cases"** on the Case Board (`ENABLE_DEMO_ROLE_SWITCH=true`).
 
 ### 4. Google Cloud Run & Secret Manager Deployment
 
@@ -185,13 +182,14 @@ npm run build          # Next.js production standalone build
    ```bash
    gcloud secrets create GEMINI_API_KEY --replication-policy="automatic"
    gcloud secrets create APP_SECRET_PEPPER --replication-policy="automatic"
-   gcloud secrets create FIREBASE_SERVICE_ACCOUNT_JSON --replication-policy="automatic"
+   gcloud secrets create SUPABASE_SERVICE_ROLE_KEY --replication-policy="automatic"
    ```
+   Configure the Supabase URL and public anon key as deployment variables, and the service-role key only as a server runtime secret.
 2. Restrict `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` in Google Cloud Console by HTTP referrer (`https://<your-cloud-run-url>/*`) and limit it to **Maps JavaScript API** only.
 3. Deploy via Cloud Build:
    ```bash
    gcloud builds submit --config cloudbuild.yaml \
-     --substitutions=_NEXT_PUBLIC_FIREBASE_API_KEY="...",_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="...",_NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET="...",_NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="...",_NEXT_PUBLIC_FIREBASE_APP_ID="...",_NEXT_PUBLIC_FIREBASE_VAPID_KEY="...",_NEXT_PUBLIC_GOOGLE_MAPS_API_KEY="..."
+     --substitutions=_SUPABASE_URL="https://<project-ref>.supabase.co",_NEXT_PUBLIC_SUPABASE_URL="https://<project-ref>.supabase.co",_NEXT_PUBLIC_SUPABASE_ANON_KEY="...",_NEXT_PUBLIC_GOOGLE_MAPS_API_KEY="..."
    ```
 
 ---
@@ -199,5 +197,6 @@ npm run build          # Next.js production standalone build
 ## Assumptions & Honest Limitations
 
 - **In-Memory Rate Limiter:** `rateLimitService.ts` uses an in-process sliding window per Cloud Run container instance. For multi-instance strict global throttling at scale, back it with Redis/Memorystore or Cloud Armor.
-- **Vector Search Index Dependency:** Stage 2 (`findNearest`) requires the Firestore 768-dimension vector index in `firestore.indexes.json` to be deployed on a live Firestore database; the Firestore Local Emulator has limited vector index parity compared to production Firestore.
-- **Live Key Requirement:** Real AI extraction, embeddings, Google Sign-In, FCM push, and Map rendering require valid project credentials in `.env.local` or Secret Manager; automated Vitest integration and Playwright E2E suites mock external Google APIs at the adapter/network boundary for deterministic CI execution.
+- **Vector Search Index Dependency:** Similarity search requires the migration's pgvector extension and HNSW index to be applied to the Supabase database.
+- **Live Key Requirement:** Real AI extraction, embeddings, Google OAuth, Supabase database/storage/realtime, and Map rendering require valid project credentials in `.env.local` or Secret Manager; automated tests mock external services at the adapter/network boundary for deterministic CI execution.
+- **Push notifications:** Browser push/FCM has been retired; inbox notifications are delivered in-app through Supabase Realtime.

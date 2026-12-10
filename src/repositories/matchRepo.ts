@@ -1,5 +1,5 @@
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { getAdminDb } from "./firebaseAdmin";
+import { getSupabaseAdminClient } from "./supabaseClients";
+import { throwIfSupabaseError } from "./supabaseResult";
 import type { MatchScoreBreakdown } from "@/domain/scoring";
 
 export type MatchStatus = "OPEN" | "CLAIMED" | "DISMISSED";
@@ -22,39 +22,35 @@ export interface StoredMatch {
   updatedAt: string;
 }
 
-const MATCHES_COLLECTION = "matches";
+type MatchRow = Record<string, unknown>;
 
 export function buildMatchId(lostItemId: string, foundItemId: string): string {
   return `${lostItemId}_${foundItemId}`;
 }
 
-function toIso(val: unknown): string {
-  if (val instanceof Timestamp) return val.toDate().toISOString();
-  if (typeof val === "string") return val;
-  return new Date().toISOString();
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
 }
 
-function docToMatch(id: string, data: FirebaseFirestore.DocumentData): StoredMatch {
+function toMatch(row: MatchRow): StoredMatch {
   return {
-    id,
-    lostItemId: String(data.lostItemId ?? ""),
-    foundItemId: String(data.foundItemId ?? ""),
-    lostOwnerId: String(data.lostOwnerId ?? ""),
-    foundOwnerId: String(data.foundOwnerId ?? ""),
-    scores: data.scores as MatchScoreBreakdown,
-    attributeOverlap: Array.isArray(data.attributeOverlap)
-      ? (data.attributeOverlap as string[])
-      : [],
-    attributeConflicts: Array.isArray(data.attributeConflicts)
-      ? (data.attributeConflicts as string[])
-      : [],
-    explanation: String(data.explanation ?? ""),
-    distanceKm: Number(data.distanceKm ?? 0),
-    deltaHours: Number(data.deltaHours ?? 0),
-    likelyDropZone: typeof data.likelyDropZone === "string" ? data.likelyDropZone : null,
-    status: (data.status as MatchStatus) ?? "OPEN",
-    createdAt: toIso(data.createdAt),
-    updatedAt: toIso(data.updatedAt),
+    id: String(row.id),
+    lostItemId: String(row.lost_item_id ?? ""),
+    foundItemId: String(row.found_item_id ?? ""),
+    lostOwnerId: String(row.lost_owner_id ?? ""),
+    foundOwnerId: String(row.found_owner_id ?? ""),
+    scores: row.scores as MatchScoreBreakdown,
+    attributeOverlap: stringArray(row.attribute_overlap),
+    attributeConflicts: stringArray(row.attribute_conflicts),
+    explanation: String(row.explanation ?? ""),
+    distanceKm: Number(row.distance_km ?? 0),
+    deltaHours: Number(row.delta_hours ?? 0),
+    likelyDropZone: typeof row.likely_drop_zone === "string" ? row.likely_drop_zone : null,
+    status: (row.status as MatchStatus) ?? "OPEN",
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   };
 }
 
@@ -62,70 +58,41 @@ export async function upsertMatch(
   match: Omit<StoredMatch, "id" | "createdAt" | "updatedAt">
 ): Promise<StoredMatch> {
   const id = buildMatchId(match.lostItemId, match.foundItemId);
-  const ref = getAdminDb().collection(MATCHES_COLLECTION).doc(id);
-  const existing = await ref.get();
-  const now = FieldValue.serverTimestamp();
-  const nowIso = new Date().toISOString();
-
-  if (existing.exists) {
-    await ref.update({
-      scores: match.scores,
-      attributeOverlap: match.attributeOverlap,
-      attributeConflicts: match.attributeConflicts,
-      explanation: match.explanation,
-      distanceKm: match.distanceKm,
-      deltaHours: match.deltaHours,
-      updatedAt: now,
-    });
-    const current = existing.data() ?? {};
-    return {
-      id,
-      ...match,
-      status: (current.status as MatchStatus) ?? match.status,
-      createdAt: toIso(current.createdAt),
-      updatedAt: nowIso,
-    };
-  }
-
-  await ref.set({
-    ...match,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  return {
-    id,
-    ...match,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
+  const { data, error } = await getSupabaseAdminClient()
+    .rpc("upsert_match", {
+      p_match: {
+        id,
+        ...match,
+      },
+    })
+    .single();
+  throwIfSupabaseError(error, "match upsert");
+  return toMatch(data as MatchRow);
 }
 
 export async function getMatchById(matchId: string): Promise<StoredMatch | null> {
-  const doc = await getAdminDb().collection(MATCHES_COLLECTION).doc(matchId).get();
-  if (!doc.exists) return null;
-  const data = doc.data();
-  return data ? docToMatch(doc.id, data) : null;
+  const { data, error } = await getSupabaseAdminClient()
+    .from("matches")
+    .select("*")
+    .eq("id", matchId)
+    .maybeSingle();
+  throwIfSupabaseError(error, "match lookup");
+  return data ? toMatch(data as MatchRow) : null;
 }
 
 export async function listMatchesForItem(itemId: string): Promise<StoredMatch[]> {
-  const db = getAdminDb();
-  const [asLost, asFound] = await Promise.all([
-    db.collection(MATCHES_COLLECTION).where("lostItemId", "==", itemId).get(),
-    db.collection(MATCHES_COLLECTION).where("foundItemId", "==", itemId).get(),
-  ]);
-
-  const map = new Map<string, StoredMatch>();
-  for (const doc of [...asLost.docs, ...asFound.docs]) {
-    map.set(doc.id, docToMatch(doc.id, doc.data()));
-  }
-
-  return Array.from(map.values()).sort((a, b) => b.scores.total - a.scores.total);
+  const { data, error } = await getSupabaseAdminClient()
+    .from("matches")
+    .select("*")
+    .or(`lost_item_id.eq.${itemId},found_item_id.eq.${itemId}`);
+  throwIfSupabaseError(error, "item match listing");
+  return ((data ?? []) as MatchRow[]).map(toMatch).sort((a, b) => b.scores.total - a.scores.total);
 }
 
 export async function updateMatchStatus(matchId: string, status: MatchStatus): Promise<void> {
-  await getAdminDb().collection(MATCHES_COLLECTION).doc(matchId).update({
-    status,
-    updatedAt: FieldValue.serverTimestamp(),
-  });
+  const { error } = await getSupabaseAdminClient()
+    .from("matches")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", matchId);
+  throwIfSupabaseError(error, "match status update");
 }

@@ -21,11 +21,29 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
   const [showMap, setShowMap] = useState(false);
   const [mapStatus, setMapStatus] = useState<string>("");
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapInstanceRef = useRef<google.maps.Map | null>(null);
+  const markerInstanceRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
+  const latestValueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+
+  useEffect(() => {
+    latestValueRef.current = value;
+  }, [value]);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
   const env = getClientEnv();
   const hasMapsKey = Boolean(env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY);
 
   useEffect(() => {
-    if (!showMap || !hasMapsKey || !mapContainerRef.current) return;
+    if (!showMap) {
+      mapInstanceRef.current = null;
+      markerInstanceRef.current = null;
+      return;
+    }
+    if (!hasMapsKey || !mapContainerRef.current) return;
 
     let cancelled = false;
 
@@ -45,7 +63,8 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
 
         if (cancelled || !mapContainerRef.current) return;
 
-        const center = { lat: value.lat, lng: value.lng };
+        const initial = latestValueRef.current;
+        const center = { lat: initial.lat, lng: initial.lng };
         const map = new Map(mapContainerRef.current, {
           center,
           zoom: 14,
@@ -55,18 +74,21 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
         const marker = new AdvancedMarkerElement({
           map,
           position: center,
-          title: value.label || "Selected location",
+          title: initial.label || "Selected location",
         });
+
+        mapInstanceRef.current = map;
+        markerInstanceRef.current = marker;
 
         map.addListener("click", (e: google.maps.MapMouseEvent) => {
           if (!e.latLng) return;
           const nextLat = Number(e.latLng.lat().toFixed(6));
           const nextLng = Number(e.latLng.lng().toFixed(6));
           marker.position = { lat: nextLat, lng: nextLng };
-          onChange({
+          onChangeRef.current({
             lat: nextLat,
             lng: nextLng,
-            label: value.label || `Pinned (${nextLat}, ${nextLng})`,
+            label: latestValueRef.current.label || `Pinned (${nextLat}, ${nextLng})`,
           });
           setMapStatus(`Pinned coordinates ${nextLat}, ${nextLng}`);
         });
@@ -92,11 +114,14 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
     hasMapsKey,
     env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
     env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID,
-    value.lat,
-    value.lng,
-    value.label,
-    onChange,
   ]);
+
+  useEffect(() => {
+    if (!showMap || !mapInstanceRef.current || !markerInstanceRef.current) return;
+    const pos = { lat: value.lat, lng: value.lng };
+    markerInstanceRef.current.position = pos;
+    mapInstanceRef.current.panTo(pos);
+  }, [showMap, value.lat, value.lng]);
 
   function useCurrentBrowserLocation() {
     if (!navigator.geolocation) {

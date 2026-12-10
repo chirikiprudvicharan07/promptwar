@@ -3,23 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CheckCheck } from "lucide-react";
-import {
-  collection,
-  doc,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  updateDoc,
-  where,
-} from "firebase/firestore";
-import { getToken } from "firebase/messaging";
-import {
-  getClientDb,
-  getClientMessagingIfSupported,
-  isFirebaseConfigured,
-} from "@/repositories/firebaseClient";
-import { getClientEnv } from "@/config/env";
+import { getSupabaseBrowserClient } from "@/repositories/supabaseClients";
 import { useAuth } from "@/components/AuthProvider";
 
 interface InboxItem {
@@ -33,113 +17,108 @@ interface InboxItem {
   createdAt: string;
 }
 
+interface NotificationRow {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  claim_id: string | null;
+  item_id: string | null;
+  read: boolean;
+  created_at: string;
+}
+
+function toInboxItem(row: NotificationRow): InboxItem {
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    claimId: row.claim_id ?? undefined,
+    itemId: row.item_id ?? undefined,
+    read: row.read,
+    createdAt: row.created_at,
+  };
+}
+
 export default function InboxPage() {
   const { user, getIdToken, loading: authLoading } = useAuth();
   const [notifications, setNotifications] = useState<InboxItem[]>([]);
-  const [fcmStatus, setFcmStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
-  const configured = isFirebaseConfigured();
 
   useEffect(() => {
     if (authLoading || !user) return;
+    let cancelled = false;
+    const supabase = getSupabaseBrowserClient();
 
-    if (configured) {
-      const db = getClientDb();
-      const q = query(
-        collection(db, "notifications"),
-        where("userId", "==", user.uid),
-        orderBy("createdAt", "desc"),
-        limit(30)
-      );
-
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const next: InboxItem[] = snapshot.docs.map((d) => {
-            const data = d.data();
-            const createdRaw = data.createdAt as { toDate?: () => Date } | string | undefined;
-            const createdAt =
-              typeof createdRaw === "object" && createdRaw?.toDate
-                ? createdRaw.toDate().toISOString()
-                : typeof createdRaw === "string"
-                  ? createdRaw
-                  : new Date().toISOString();
-            return {
-              id: d.id,
-              type: String(data.type ?? "UPDATE"),
-              title: String(data.title ?? ""),
-              body: String(data.body ?? ""),
-              claimId: typeof data.claimId === "string" ? data.claimId : undefined,
-              itemId: typeof data.itemId === "string" ? data.itemId : undefined,
-              read: Boolean(data.read),
-              createdAt,
-            };
-          });
-          setNotifications(next);
-        },
-        () => {
-          // Fallback to authenticated REST fetch if Firestore rules/index not yet deployed
-          void (async () => {
-            const token = await getIdToken();
-            if (!token) return;
-            const res = await fetch("/api/notifications", {
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            if (res.ok) {
-              const json = (await res.json()) as { notifications?: InboxItem[] };
-              setNotifications(json.notifications ?? []);
-            }
-          })();
+    void (async () => {
+      try {
+        const token = await getIdToken();
+        if (!token || cancelled) return;
+        const response = await fetch("/api/notifications", {
+          headers: { Authorization: "Bearer " + token },
+        });
+        const json = (await response.json()) as {
+          notifications?: InboxItem[];
+          error?: { message?: string };
+        };
+        if (!response.ok) throw new Error(json.error?.message ?? "Could not load notifications.");
+        if (!cancelled) setNotifications(json.notifications ?? []);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Could not load notifications.");
         }
-      );
+      }
+    })();
 
-      return () => unsubscribe();
-    }
-  }, [authLoading, user, configured, getIdToken]);
-
-  async function enablePushNotifications() {
-    setError(null);
-    try {
-      const messaging = await getClientMessagingIfSupported();
-      if (!messaging) {
-        setFcmStatus("Web push notifications are not supported in this browser context.");
-        return;
-      }
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        setFcmStatus("Push notification permission was not granted.");
-        return;
-      }
-      const env = getClientEnv();
-      const reg = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
-      const fcmToken = await getToken(messaging, {
-        vapidKey: env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || undefined,
-        serviceWorkerRegistration: reg,
-      });
-      if (!fcmToken) {
-        setFcmStatus("Could not obtain an FCM device token.");
-        return;
-      }
-      const idToken = await getIdToken();
-      const res = await fetch("/api/notifications/fcm", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+    const channel = supabase
+      .channel(`notifications:${user.uid}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.uid}`,
         },
-        body: JSON.stringify({ token: fcmToken }),
+        (payload) => {
+          const row = payload.new as NotificationRow;
+          if (!row.id) return;
+          setNotifications((current) => {
+            const next = current.filter((notification) => notification.id !== row.id);
+            return [toInboxItem(row), ...next].slice(0, 30);
+          });
+        }
+      )
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setError("Live inbox updates are unavailable. Reload to fetch the latest notifications.");
+        }
       });
-      if (!res.ok) throw new Error("Failed to register push token on server.");
-      setFcmStatus("Push notifications enabled via Firebase Cloud Messaging.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to enable push notifications.");
-    }
-  }
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [authLoading, user, getIdToken]);
 
   async function markAsRead(notificationId: string) {
-    if (!configured) return;
+    setError(null);
     try {
-      await updateDoc(doc(getClientDb(), "notifications", notificationId), { read: true });
+      const token = await getIdToken();
+      const response = await fetch(`/api/notifications/${encodeURIComponent(notificationId)}`, {
+        method: "PATCH",
+        headers: token ? { Authorization: "Bearer " + token } : {},
+      });
+      if (!response.ok) {
+        const json = (await response.json()) as { error?: { message?: string } };
+        throw new Error(json.error?.message ?? "Could not mark notification read.");
+      }
+      setNotifications((current) =>
+        current.map((notification) =>
+          notification.id === notificationId ? { ...notification, read: true } : notification
+        )
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not mark notification read.");
     }
@@ -147,27 +126,11 @@ export default function InboxPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Bell className="h-6 w-6 text-amber-700" aria-hidden="true" />
-          <h1 className="text-2xl font-bold text-slate-900">Notification Inbox</h1>
-        </div>
-        {user && (
-          <button
-            type="button"
-            onClick={() => void enablePushNotifications()}
-            className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            Enable Push Alerts (FCM)
-          </button>
-        )}
+      <div className="flex items-center gap-2">
+        <Bell className="h-6 w-6 text-amber-700" aria-hidden="true" />
+        <h1 className="text-2xl font-bold text-slate-900">Notification Inbox</h1>
       </div>
 
-      {fcmStatus && (
-        <p aria-live="polite" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
-          {fcmStatus}
-        </p>
-      )}
       {error && (
         <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900">
           {error}
@@ -180,30 +143,30 @@ export default function InboxPage() {
         </p>
       ) : notifications.length === 0 ? (
         <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-700">
-          Your real-time notification inbox is empty. Alerts appear automatically via Firestore
-          listeners when matches or claim updates occur.
+          Your real-time notification inbox is empty. Alerts appear automatically through Supabase
+          Realtime when matches or claim updates occur.
         </p>
       ) : (
         <ul className="space-y-3" aria-live="polite">
-          {notifications.map((n) => (
+          {notifications.map((notification) => (
             <li
-              key={n.id}
+              key={notification.id}
               className={`rounded-2xl border p-4 shadow-sm ${
-                n.read ? "border-slate-200 bg-white" : "border-amber-300 bg-amber-50/40"
+                notification.read ? "border-slate-200 bg-white" : "border-amber-300 bg-amber-50/40"
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                    {n.type}
+                    {notification.type}
                   </span>
-                  <h2 className="mt-1 text-base font-bold text-slate-900">{n.title}</h2>
-                  <p className="mt-0.5 text-sm text-slate-700">{n.body}</p>
+                  <h2 className="mt-1 text-base font-bold text-slate-900">{notification.title}</h2>
+                  <p className="mt-0.5 text-sm text-slate-700">{notification.body}</p>
                 </div>
-                {!n.read && (
+                {!notification.read && (
                   <button
                     type="button"
-                    onClick={() => void markAsRead(n.id)}
+                    onClick={() => void markAsRead(notification.id)}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-100"
                   >
                     <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -212,18 +175,18 @@ export default function InboxPage() {
                 )}
               </div>
               <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-600">
-                <span>{new Date(n.createdAt).toLocaleString()}</span>
-                {n.claimId && (
+                <span>{new Date(notification.createdAt).toLocaleString()}</span>
+                {notification.claimId && (
                   <Link
-                    href={`/claims/${n.claimId}`}
+                    href={`/claims/${notification.claimId}`}
                     className="font-semibold text-amber-800 underline"
                   >
                     Open Claim
                   </Link>
                 )}
-                {n.itemId && (
+                {notification.itemId && (
                   <Link
-                    href={`/items/${n.itemId}`}
+                    href={`/items/${notification.itemId}`}
                     className="font-semibold text-amber-800 underline"
                   >
                     Open Item

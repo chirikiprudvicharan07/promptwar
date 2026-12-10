@@ -17,11 +17,20 @@ const mocks = vi.hoisted(() => ({
   registerUserFcmToken: vi.fn(),
 }));
 
-vi.mock("@/repositories/firebaseAdmin", () => ({
-  getAdminAuth: () => ({ verifyIdToken: mocks.verifyIdToken }),
-  getAdminDb: vi.fn(),
-  getAdminStorage: vi.fn(),
-  getAdminMessaging: () => ({ sendEachForMulticast: vi.fn() }),
+vi.mock("@/repositories/supabaseClients", () => ({
+  getSupabaseAdminClient: () => ({
+    auth: {
+      getUser: async (token: string) => {
+        const user = await mocks.verifyIdToken(token);
+        return {
+          data: {
+            user: user ? { id: user.uid, user_metadata: { full_name: user.name } } : null,
+          },
+          error: null,
+        };
+      },
+    },
+  }),
 }));
 
 vi.mock("@/repositories/claimRepo", async () => {
@@ -199,7 +208,7 @@ describe("Phase 5 handover and notifications integration", () => {
     expect(mocks.markClaimRecovered).toHaveBeenCalledWith("claim-1");
   });
 
-  it("registers FCM token for authenticated user", async () => {
+  it("retires the legacy push registration endpoint", async () => {
     mocks.verifyIdToken.mockResolvedValue({ uid: "user-1", name: "Alex" });
     const res = await registerFcm(
       new Request("http://localhost:3000/api/notifications/fcm", {
@@ -211,11 +220,6 @@ describe("Phase 5 handover and notifications integration", () => {
         body: JSON.stringify({ token: "fcm-device-token-1234567890-abcdef" }),
       })
     );
-    expect(res.status).toBe(200);
-    expect(mocks.registerUserFcmToken).toHaveBeenCalledWith(
-      "user-1",
-      "Alex",
-      "fcm-device-token-1234567890-abcdef"
-    );
+    expect(res.status).toBe(410);
   });
 });

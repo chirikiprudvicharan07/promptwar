@@ -129,6 +129,21 @@ test.describe("Full Recovery Lifecycle E2E (with failure cases & WCAG 2.2 AA)", 
         });
       }
 
+      if (path.endsWith("/clarify") && req.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            question: {
+              shouldAsk: false,
+              attributeKey: null,
+              prompt: null,
+              reason: "The E2E match is already high confidence.",
+            },
+          }),
+        });
+      }
+
       if (path.endsWith("/matches")) {
         return route.fulfill({
           status: 200,
@@ -220,11 +235,17 @@ test.describe("Full Recovery Lifecycle E2E (with failure cases & WCAG 2.2 AA)", 
       }
 
       if (path === `/api/claims/${claimId}/verify` && req.method() === "POST") {
-        const body = req.postDataJSON() as { answers: Array<{ answer: string }> };
+        const body = req.postDataJSON() as {
+          answers: Array<{ questionId: string; answer: string }>;
+        };
         attemptsUsed += 1;
-        const firstAns = body.answers[0]?.answer.toLowerCase() ?? "";
-        // Failure case: wrong answer keeps VERIFYING; correct answer advances to VERIFIED
-        currentClaimStatus = firstAns.includes("green") ? "VERIFIED" : "VERIFYING";
+        const answersByQuestionId = new Map(
+          body.answers.map(({ questionId, answer }) => [questionId, answer.trim().toLowerCase()])
+        );
+        const answersCorrect =
+          answersByQuestionId.get("q1")?.includes("green metro card") &&
+          answersByQuestionId.get("q2") === "a.p.";
+        currentClaimStatus = answersCorrect ? "VERIFIED" : "VERIFYING";
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -306,7 +327,15 @@ test.describe("Full Recovery Lifecycle E2E (with failure cases & WCAG 2.2 AA)", 
         });
       }
 
-      return route.continue();
+      return route.fulfill({
+        status: 501,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: {
+            message: `Unexpected API request in E2E test: ${req.method()} ${path}`,
+          },
+        }),
+      });
     });
 
     // 1. Report LOST item
@@ -343,8 +372,8 @@ test.describe("Full Recovery Lifecycle E2E (with failure cases & WCAG 2.2 AA)", 
     await page.getByRole("button", { name: /claim & verify ownership/i }).click();
     await expect(page).toHaveURL(new RegExp(`/claims/${claimId}`));
 
-    // 4. Failure case: wrong verification answer keeps VERIFYING & increments attempt counter
-    await page.getByLabel(/question 1/i).fill("Red");
+    // 4. Failure case: correct first answer but wrong second answer must not verify ownership.
+    await page.getByLabel(/question 1/i).fill("Green metro card");
     await page.getByLabel(/question 2/i).fill("Z.Z.");
     await page.getByRole("button", { name: /submit verification answers/i }).click();
     await expect(page.getByText("Attempts: 1 / 3")).toBeVisible();

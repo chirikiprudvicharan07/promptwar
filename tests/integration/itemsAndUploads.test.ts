@@ -13,10 +13,20 @@ const mocks = vi.hoisted(() => ({
   listItems: vi.fn(),
 }));
 
-vi.mock("@/repositories/firebaseAdmin", () => ({
-  getAdminAuth: () => ({ verifyIdToken: mocks.verifyIdToken }),
-  getAdminDb: vi.fn(),
-  getAdminStorage: vi.fn(),
+vi.mock("@/repositories/supabaseClients", () => ({
+  getSupabaseAdminClient: () => ({
+    auth: {
+      getUser: async (token: string) => {
+        const user = await mocks.verifyIdToken(token);
+        return {
+          data: {
+            user: user ? { id: user.uid, user_metadata: { full_name: user.name } } : null,
+          },
+          error: null,
+        };
+      },
+    },
+  }),
 }));
 
 vi.mock("@/repositories/storageRepo", async () => {
@@ -41,6 +51,10 @@ vi.mock("@/ai/embedItem", () => ({
 
 vi.mock("@/services/matchingService", () => ({
   runMatchingPipeline: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock("@/repositories/claimRepo", () => ({
+  listClaimsForParticipant: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("@/repositories/itemRepo", async () => {

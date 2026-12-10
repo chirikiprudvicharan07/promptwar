@@ -1,6 +1,7 @@
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { getAdminDb } from "./firebaseAdmin";
+import { getSupabaseAdminClient } from "./supabaseClients";
+import { throwIfSupabaseError } from "./supabaseResult";
 import type { RecoveryState } from "@/domain/schemas";
+import type { FraudFlag } from "@/domain/fraudShield";
 
 export interface ChallengeQuestionPublic {
   id: string;
@@ -16,8 +17,6 @@ export interface HandoverPublicInfo {
   scheduledWindow: string;
   otpExpiresAt: string;
 }
-
-import type { FraudFlag } from "@/domain/fraudShield";
 
 export interface StoredClaim {
   id: string;
@@ -59,41 +58,39 @@ export interface AgentTimelineEvent {
   createdAt: string;
 }
 
-const CLAIMS_COLLECTION = "claims";
+type ClaimRow = Record<string, unknown>;
 
-function toIso(val: unknown): string {
-  if (val instanceof Timestamp) return val.toDate().toISOString();
-  if (typeof val === "string") return val;
-  return new Date().toISOString();
+function arrayOf<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
 }
 
-function docToClaim(id: string, data: FirebaseFirestore.DocumentData): StoredClaim {
-  const handoverRaw = data.handover as Record<string, unknown> | null | undefined;
+function toClaim(row: ClaimRow): StoredClaim {
+  const handover = row.handover as Record<string, unknown> | null;
   return {
-    id,
-    matchId: String(data.matchId ?? ""),
-    lostItemId: String(data.lostItemId ?? ""),
-    foundItemId: String(data.foundItemId ?? ""),
-    claimantId: String(data.claimantId ?? ""),
-    finderId: String(data.finderId ?? ""),
-    status: data.status as RecoveryState,
-    attemptsUsed: Number(data.attemptsUsed ?? 0),
-    questions: Array.isArray(data.questions) ? (data.questions as ChallengeQuestionPublic[]) : [],
-    lastConfidenceBand: (data.lastConfidenceBand as StoredClaim["lastConfidenceBand"]) ?? null,
-    fraudFlags: Array.isArray(data.fraudFlags) ? (data.fraudFlags as FraudFlag[]) : undefined,
-    handover: handoverRaw
+    id: String(row.id),
+    matchId: String(row.match_id ?? ""),
+    lostItemId: String(row.lost_item_id ?? ""),
+    foundItemId: String(row.found_item_id ?? ""),
+    claimantId: String(row.claimant_id ?? ""),
+    finderId: String(row.finder_id ?? ""),
+    status: row.status as RecoveryState,
+    attemptsUsed: Number(row.attempts_used ?? 0),
+    questions: arrayOf<ChallengeQuestionPublic>(row.questions),
+    lastConfidenceBand: (row.last_confidence_band as StoredClaim["lastConfidenceBand"]) ?? null,
+    fraudFlags: arrayOf<FraudFlag>(row.fraud_flags),
+    handover: handover
       ? {
-          venueName: String(handoverRaw.venueName ?? ""),
-          venueAddress: String(handoverRaw.venueAddress ?? ""),
-          lat: Number(handoverRaw.lat ?? 0),
-          lng: Number(handoverRaw.lng ?? 0),
-          scheduledWindow: String(handoverRaw.scheduledWindow ?? ""),
-          otpExpiresAt: toIso(handoverRaw.otpExpiresAt),
+          venueName: String(handover.venueName ?? ""),
+          venueAddress: String(handover.venueAddress ?? ""),
+          lat: Number(handover.lat ?? 0),
+          lng: Number(handover.lng ?? 0),
+          scheduledWindow: String(handover.scheduledWindow ?? ""),
+          otpExpiresAt: String(handover.otpExpiresAt ?? ""),
         }
       : null,
-    idempotencyKeys: Array.isArray(data.idempotencyKeys) ? (data.idempotencyKeys as string[]) : [],
-    createdAt: toIso(data.createdAt),
-    updatedAt: toIso(data.updatedAt),
+    idempotencyKeys: arrayOf<string>(row.idempotency_keys),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   };
 }
 
@@ -102,70 +99,52 @@ export async function createClaimWithSecrets(params: {
   claim: Omit<StoredClaim, "id" | "createdAt" | "updatedAt">;
   secrets: PrivateClaimSecrets;
 }): Promise<StoredClaim> {
-  const db = getAdminDb();
-  const claimRef = db.collection(CLAIMS_COLLECTION).doc(params.id);
-  const secretsRef = claimRef.collection("private").doc("secrets");
-  const now = FieldValue.serverTimestamp();
-  const nowIso = new Date().toISOString();
-
-  const batch = db.batch();
-  batch.set(claimRef, {
-    ...params.claim,
-    createdAt: now,
-    updatedAt: now,
+  const { error } = await getSupabaseAdminClient().rpc("create_claim_with_secrets", {
+    p_claim_id: params.id,
+    p_claim: params.claim,
+    p_secrets: params.secrets,
   });
-  batch.set(secretsRef, {
-    ...params.secrets,
-    createdAt: now,
-  });
-  await batch.commit();
-
-  return {
-    id: params.id,
-    ...params.claim,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
+  throwIfSupabaseError(error, "claim creation");
+  const now = new Date().toISOString();
+  return { id: params.id, ...params.claim, createdAt: now, updatedAt: now };
 }
 
 export async function getClaimById(claimId: string): Promise<StoredClaim | null> {
-  const doc = await getAdminDb().collection(CLAIMS_COLLECTION).doc(claimId).get();
-  if (!doc.exists) return null;
-  const data = doc.data();
-  return data ? docToClaim(doc.id, data) : null;
+  const { data, error } = await getSupabaseAdminClient()
+    .from("claims")
+    .select("*")
+    .eq("id", claimId)
+    .maybeSingle();
+  throwIfSupabaseError(error, "claim lookup");
+  return data ? toClaim(data as ClaimRow) : null;
 }
 
 export async function getClaimByMatchId(matchId: string): Promise<StoredClaim | null> {
-  const snap = await getAdminDb()
-    .collection(CLAIMS_COLLECTION)
-    .where("matchId", "==", matchId)
+  const { data, error } = await getSupabaseAdminClient()
+    .from("claims")
+    .select("*")
+    .eq("match_id", matchId)
     .limit(1)
-    .get();
-  const doc = snap.docs[0];
-  if (!doc) return null;
-  return docToClaim(doc.id, doc.data());
+    .maybeSingle();
+  throwIfSupabaseError(error, "claim lookup by match");
+  return data ? toClaim(data as ClaimRow) : null;
 }
 
 export async function getPrivateClaimSecrets(claimId: string): Promise<PrivateClaimSecrets | null> {
-  const doc = await getAdminDb()
-    .collection(CLAIMS_COLLECTION)
-    .doc(claimId)
-    .collection("private")
-    .doc("secrets")
-    .get();
-  if (!doc.exists) return null;
-  const data = doc.data();
+  const { data, error } = await getSupabaseAdminClient()
+    .from("private_claim_secrets")
+    .select("*")
+    .eq("claim_id", claimId)
+    .maybeSingle();
+  throwIfSupabaseError(error, "private claim lookup");
   if (!data) return null;
+  const row = data as ClaimRow;
   return {
-    expectedAnswers: Array.isArray(data.expectedAnswers)
-      ? (data.expectedAnswers as PrivateClaimSecrets["expectedAnswers"])
-      : [],
-    handoverOtpHash: typeof data.handoverOtpHash === "string" ? data.handoverOtpHash : null,
+    expectedAnswers: arrayOf(row.expected_answers),
+    handoverOtpHash: typeof row.handover_otp_hash === "string" ? row.handover_otp_hash : null,
     encryptedOtpForClaimant:
-      typeof data.encryptedOtpForClaimant === "string" ? data.encryptedOtpForClaimant : null,
-    attemptHistory: Array.isArray(data.attemptHistory)
-      ? (data.attemptHistory as PrivateClaimSecrets["attemptHistory"])
-      : [],
+      typeof row.encrypted_otp_for_claimant === "string" ? row.encrypted_otp_for_claimant : null,
+    attemptHistory: arrayOf(row.attempt_history),
   };
 }
 
@@ -178,39 +157,27 @@ export async function updateClaimVerification(params: {
   idempotencyKey?: string;
   attemptRecord: PrivateClaimSecrets["attemptHistory"][number];
 }): Promise<void> {
-  const db = getAdminDb();
-  const claimRef = db.collection(CLAIMS_COLLECTION).doc(params.claimId);
-  const secretsRef = claimRef.collection("private").doc("secrets");
-  const now = FieldValue.serverTimestamp();
-
-  const batch = db.batch();
-  const claimUpdate: Record<string, unknown> = {
-    status: params.status,
-    attemptsUsed: params.attemptsUsed,
-    lastConfidenceBand: params.lastConfidenceBand,
-    updatedAt: now,
-  };
-  if (params.fraudFlags && params.fraudFlags.length > 0) {
-    claimUpdate.fraudFlags = params.fraudFlags;
-  }
-  if (params.idempotencyKey) {
-    claimUpdate.idempotencyKeys = FieldValue.arrayUnion(params.idempotencyKey);
-  }
-  batch.update(claimRef, claimUpdate);
-  batch.update(secretsRef, {
-    attemptHistory: FieldValue.arrayUnion(params.attemptRecord),
+  const { error } = await getSupabaseAdminClient().rpc("update_claim_verification", {
+    p_claim_id: params.claimId,
+    p_status: params.status,
+    p_attempts_used: params.attemptsUsed,
+    p_confidence_band: params.lastConfidenceBand,
+    p_fraud_flags: params.fraudFlags ?? [],
+    p_idempotency_key: params.idempotencyKey ?? null,
+    p_attempt_record: params.attemptRecord,
   });
-  await batch.commit();
+  throwIfSupabaseError(error, "claim verification update");
 }
 
 export async function updateClaimReviewStatus(params: {
   claimId: string;
   status: RecoveryState;
 }): Promise<void> {
-  await getAdminDb().collection(CLAIMS_COLLECTION).doc(params.claimId).update({
-    status: params.status,
-    updatedAt: FieldValue.serverTimestamp(),
+  const { error } = await getSupabaseAdminClient().rpc("update_claim_review_status", {
+    p_claim_id: params.claimId,
+    p_status: params.status,
   });
+  throwIfSupabaseError(error, "claim review update");
 }
 
 export async function setClaimHandover(params: {
@@ -220,98 +187,72 @@ export async function setClaimHandover(params: {
   otpHash: string;
   encryptedOtpForClaimant: string;
 }): Promise<void> {
-  const db = getAdminDb();
-  const claimRef = db.collection(CLAIMS_COLLECTION).doc(params.claimId);
-  const secretsRef = claimRef.collection("private").doc("secrets");
-  const now = FieldValue.serverTimestamp();
-
-  const batch = db.batch();
-  batch.update(claimRef, {
-    status: params.status,
-    handover: {
-      ...params.handover,
-      otpExpiresAt: Timestamp.fromDate(new Date(params.handover.otpExpiresAt)),
-    },
-    updatedAt: now,
+  const { error } = await getSupabaseAdminClient().rpc("set_claim_handover", {
+    p_claim_id: params.claimId,
+    p_status: params.status,
+    p_handover: params.handover,
+    p_otp_hash: params.otpHash,
+    p_encrypted_otp: params.encryptedOtpForClaimant,
   });
-  batch.update(secretsRef, {
-    handoverOtpHash: params.otpHash,
-    encryptedOtpForClaimant: params.encryptedOtpForClaimant,
-  });
-  await batch.commit();
+  throwIfSupabaseError(error, "handover scheduling");
 }
 
 export async function markClaimRecovered(claimId: string): Promise<void> {
-  const db = getAdminDb();
-  const claimRef = db.collection(CLAIMS_COLLECTION).doc(claimId);
-  const secretsRef = claimRef.collection("private").doc("secrets");
-  const now = FieldValue.serverTimestamp();
-
-  const batch = db.batch();
-  batch.update(claimRef, {
-    status: "RECOVERED",
-    updatedAt: now,
+  const { error } = await getSupabaseAdminClient().rpc("mark_claim_recovered", {
+    p_claim_id: claimId,
   });
-  batch.update(secretsRef, {
-    handoverOtpHash: null,
-    encryptedOtpForClaimant: null,
-  });
-  await batch.commit();
+  throwIfSupabaseError(error, "claim recovery update");
 }
 
 export async function appendAgentEvent(
   claimId: string,
   event: Omit<AgentTimelineEvent, "id" | "createdAt">
 ): Promise<AgentTimelineEvent> {
-  const ref = getAdminDb()
-    .collection(CLAIMS_COLLECTION)
-    .doc(claimId)
-    .collection("agentEvents")
-    .doc();
-  const nowIso = new Date().toISOString();
-  await ref.set({
-    ...event,
-    createdAt: FieldValue.serverTimestamp(),
-  });
+  const { data, error } = await getSupabaseAdminClient()
+    .from("agent_events")
+    .insert({
+      claim_id: claimId,
+      step: event.step,
+      tool_name: event.toolName,
+      summary: event.summary,
+      from_state: event.fromState,
+      to_state: event.toState,
+    })
+    .select("*")
+    .single();
+  throwIfSupabaseError(error, "agent event creation");
+  const row = data as ClaimRow;
   return {
-    id: ref.id,
+    id: String(row.id),
     ...event,
-    createdAt: nowIso,
+    createdAt: String(row.created_at),
   };
 }
 
 export async function listAgentEvents(claimId: string): Promise<AgentTimelineEvent[]> {
-  const snap = await getAdminDb()
-    .collection(CLAIMS_COLLECTION)
-    .doc(claimId)
-    .collection("agentEvents")
-    .orderBy("step", "asc")
-    .get();
-
-  return snap.docs.map((doc) => {
-    const d = doc.data();
-    return {
-      id: doc.id,
-      step: Number(d.step ?? 0),
-      toolName: String(d.toolName ?? ""),
-      summary: String(d.summary ?? ""),
-      fromState: d.fromState as RecoveryState,
-      toState: d.toState as RecoveryState,
-      createdAt: toIso(d.createdAt),
-    };
-  });
+  const { data, error } = await getSupabaseAdminClient()
+    .from("agent_events")
+    .select("*")
+    .eq("claim_id", claimId)
+    .order("step", { ascending: true });
+  throwIfSupabaseError(error, "agent event listing");
+  return ((data ?? []) as ClaimRow[]).map((row) => ({
+    id: String(row.id),
+    step: Number(row.step ?? 0),
+    toolName: String(row.tool_name ?? ""),
+    summary: String(row.summary ?? ""),
+    fromState: row.from_state as RecoveryState,
+    toState: row.to_state as RecoveryState,
+    createdAt: String(row.created_at),
+  }));
 }
 
 export async function listClaimsForParticipant(uid: string): Promise<StoredClaim[]> {
-  const db = getAdminDb();
-  const [asClaimant, asFinder] = await Promise.all([
-    db.collection(CLAIMS_COLLECTION).where("claimantId", "==", uid).get(),
-    db.collection(CLAIMS_COLLECTION).where("finderId", "==", uid).get(),
-  ]);
-
-  const map = new Map<string, StoredClaim>();
-  for (const doc of [...asClaimant.docs, ...asFinder.docs]) {
-    map.set(doc.id, docToClaim(doc.id, doc.data()));
-  }
-  return Array.from(map.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const { data, error } = await getSupabaseAdminClient()
+    .from("claims")
+    .select("*")
+    .or(`claimant_id.eq.${uid},finder_id.eq.${uid}`)
+    .order("updated_at", { ascending: false });
+  throwIfSupabaseError(error, "participant claim listing");
+  return ((data ?? []) as ClaimRow[]).map(toClaim);
 }

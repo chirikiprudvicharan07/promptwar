@@ -26,7 +26,7 @@ export interface RunMatchingParams {
 /**
  * 3-stage cost-controlled matching pipeline:
  * 1. Deterministic pre-filter (category, opposite type, active status, time tolerance, Haversine distance)
- * 2. Firestore COSINE vector search on survivors
+ * 2. PostgreSQL pgvector cosine search on survivors
  * 3. Top-5 Gemini multimodal comparison + weighted score breakdown
  */
 export async function runMatchingPipeline(params: RunMatchingParams): Promise<StoredMatch[]> {

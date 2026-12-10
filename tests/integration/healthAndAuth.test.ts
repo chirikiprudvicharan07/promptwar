@@ -1,11 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const verifyIdTokenMock = vi.fn();
+const getUserMock = vi.fn();
 
-vi.mock("@/repositories/firebaseAdmin", () => ({
-  getAdminAuth: () => ({
-    verifyIdToken: verifyIdTokenMock,
-  }),
+vi.mock("@/repositories/supabaseClients", () => ({
+  getSupabaseAdminClient: () => ({ auth: { getUser: getUserMock } }),
 }));
 
 import { GET as getHealth } from "@/app/api/health/route";
@@ -13,7 +11,7 @@ import { GET as getSession } from "@/app/api/auth/session/route";
 
 describe("Phase 1 API routes", () => {
   beforeEach(() => {
-    verifyIdTokenMock.mockReset();
+    getUserMock.mockReset();
   });
 
   it("GET /api/health returns ok and non-deprecated Gemini model metadata", async () => {
@@ -35,11 +33,16 @@ describe("Phase 1 API routes", () => {
     expect(res.status).toBe(401);
   });
 
-  it("GET /api/auth/session verifies valid Firebase ID token without leaking email", async () => {
-    verifyIdTokenMock.mockResolvedValue({
-      uid: "user-123",
-      name: "Alex Detective",
-      email: "alex@example.com",
+  it("GET /api/auth/session verifies a Supabase access token without leaking email", async () => {
+    getUserMock.mockResolvedValue({
+      data: {
+        user: {
+          id: "user-123",
+          user_metadata: { full_name: "Alex Detective" },
+          email: "alex@example.com",
+        },
+      },
+      error: null,
     });
     const req = new Request("http://localhost:3000/api/auth/session", {
       headers: { Authorization: "Bearer valid-token" },

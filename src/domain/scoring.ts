@@ -85,7 +85,7 @@ export function computeMatchScore(input: MatchScoreInput): MatchScoreBreakdown {
 }
 
 /**
- * Converts Firestore COSINE distance [0..2] into a normalized [0..1] semantic similarity.
+ * Converts pgvector cosine distance [0..2] into a normalized [0..1] semantic similarity.
  */
 export function cosineDistanceToSimilarity(distance: number): number {
   return clamp01(1 - distance);

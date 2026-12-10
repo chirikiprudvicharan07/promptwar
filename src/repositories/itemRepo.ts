@@ -1,5 +1,5 @@
-import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { getAdminDb } from "./firebaseAdmin";
+import { getSupabaseAdminClient } from "./supabaseClients";
+import { throwIfSupabaseError } from "./supabaseResult";
 import type {
   GeoLocation,
   ItemCategory,
@@ -50,30 +50,55 @@ export interface CreateItemRecordParams {
   embedding: number[];
 }
 
-const ITEMS_COLLECTION = "items";
+type ItemRow = Record<string, unknown>;
 
-function toIsoString(val: unknown): string {
-  if (val instanceof Timestamp) return val.toDate().toISOString();
-  if (typeof val === "string") return val;
-  return new Date().toISOString();
+function asObject(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
-function docToStoredItem(id: string, data: FirebaseFirestore.DocumentData): StoredItem {
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+function docToStoredItem(row: ItemRow): StoredItem {
+  const location = asObject(row.location);
+  const photo = row.photo ? asObject(row.photo) : null;
+  const attributes = asObject(row.public_attributes);
   return {
-    id,
-    ownerId: String(data.ownerId ?? ""),
-    type: data.type as ItemType,
-    status: data.status as RecoveryState,
-    category: data.category as ItemCategory,
-    title: String(data.title ?? ""),
-    description: String(data.description ?? ""),
-    occurredAt: toIsoString(data.occurredAt),
-    location: data.location as GeoLocation,
-    routeStops: Array.isArray(data.routeStops) ? (data.routeStops as RouteStop[]) : undefined,
-    photo: (data.photo as StoredItem["photo"]) ?? null,
-    publicAttributes: data.publicAttributes as StoredItem["publicAttributes"],
-    createdAt: toIsoString(data.createdAt),
-    updatedAt: toIsoString(data.updatedAt),
+    id: String(row.id),
+    ownerId: String(row.owner_id),
+    type: row.type as ItemType,
+    status: row.status as RecoveryState,
+    category: row.category as ItemCategory,
+    title: String(row.title ?? ""),
+    description: String(row.description ?? ""),
+    occurredAt: String(row.occurred_at),
+    location: {
+      lat: Number(location.lat),
+      lng: Number(location.lng),
+      label: String(location.label ?? ""),
+    },
+    routeStops: Array.isArray(row.route_stops) ? (row.route_stops as RouteStop[]) : undefined,
+    photo: photo
+      ? {
+          storagePath: String(photo.storagePath ?? ""),
+          mimeType: String(photo.mimeType ?? "image/webp"),
+          altText: String(photo.altText ?? ""),
+          hasPhoto: Boolean(photo.hasPhoto),
+        }
+      : null,
+    publicAttributes: {
+      category: attributes.category as ItemCategory,
+      brand: typeof attributes.brand === "string" ? attributes.brand : null,
+      colour: typeof attributes.colour === "string" ? attributes.colour : null,
+      publicSummary: String(attributes.publicSummary ?? ""),
+    },
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   };
 }
 
@@ -105,80 +130,69 @@ export function toPublicItemView(item: StoredItem, signedUrl: string | null): Pu
 export async function createItemWithPrivateDetails(
   params: CreateItemRecordParams
 ): Promise<StoredItem> {
-  const db = getAdminDb();
-  const itemRef = db.collection(ITEMS_COLLECTION).doc(params.id);
-  const privateRef = itemRef.collection("private").doc("details");
-  const now = FieldValue.serverTimestamp();
-  const nowIso = new Date().toISOString();
-
-  const batch = db.batch();
-  batch.set(itemRef, {
-    ...params.item,
-    occurredAt: Timestamp.fromDate(new Date(params.item.occurredAt)),
-    embedding: FieldValue.vector(params.embedding),
-    createdAt: now,
-    updatedAt: now,
+  const { error } = await getSupabaseAdminClient().rpc("create_item_with_private_details", {
+    p_id: params.id,
+    p_item: params.item,
+    p_private_details: params.privateDetails,
+    p_embedding: `[${params.embedding.join(",")}]`,
   });
-  batch.set(privateRef, {
-    ...params.privateDetails,
-    createdAt: now,
-  });
-
-  await batch.commit();
-
-  return {
-    id: params.id,
-    ...params.item,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
+  throwIfSupabaseError(error, "item creation");
+  const now = new Date().toISOString();
+  return { id: params.id, ...params.item, createdAt: now, updatedAt: now };
 }
 
 export async function getItemById(id: string): Promise<StoredItem | null> {
-  const doc = await getAdminDb().collection(ITEMS_COLLECTION).doc(id).get();
-  if (!doc.exists) return null;
-  const data = doc.data();
-  if (!data) return null;
-  return docToStoredItem(doc.id, data);
+  const { data, error } = await getSupabaseAdminClient()
+    .from("items")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  throwIfSupabaseError(error, "item lookup");
+  return data ? docToStoredItem(data as ItemRow) : null;
 }
 
 export async function getPrivateItemDetails(id: string): Promise<PrivateItemDetails | null> {
-  const doc = await getAdminDb()
-    .collection(ITEMS_COLLECTION)
-    .doc(id)
-    .collection("private")
-    .doc("details")
-    .get();
-  if (!doc.exists) return null;
-  const data = doc.data();
+  const { data, error } = await getSupabaseAdminClient()
+    .from("private_item_details")
+    .select("*")
+    .eq("item_id", id)
+    .maybeSingle();
+  throwIfSupabaseError(error, "private item lookup");
   if (!data) return null;
+  const row = data as ItemRow;
   return {
-    distinguishingMarks: Array.isArray(data.distinguishingMarks)
-      ? (data.distinguishingMarks as string[])
-      : [],
-    visibleText: Array.isArray(data.visibleText) ? (data.visibleText as string[]) : [],
-    sensitiveDetails: Array.isArray(data.sensitiveDetails)
-      ? (data.sensitiveDetails as string[])
-      : [],
-    rawImagePath: typeof data.rawImagePath === "string" ? data.rawImagePath : null,
+    distinguishingMarks: asStringArray(row.distinguishing_marks),
+    visibleText: asStringArray(row.visible_text),
+    sensitiveDetails: asStringArray(row.sensitive_details),
+    rawImagePath: typeof row.raw_image_path === "string" ? row.raw_image_path : null,
   };
 }
 
 export async function getItemEmbedding(id: string): Promise<number[] | null> {
-  const doc = await getAdminDb().collection(ITEMS_COLLECTION).doc(id).get();
-  if (!doc.exists) return null;
-  const raw = doc.data()?.embedding as { toArray?: () => number[] } | number[] | undefined;
-  if (!raw) return null;
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw.toArray === "function") return raw.toArray();
-  return null;
+  const { data, error } = await getSupabaseAdminClient()
+    .from("items")
+    .select("embedding")
+    .eq("id", id)
+    .maybeSingle();
+  throwIfSupabaseError(error, "item embedding lookup");
+  if (!data) return null;
+  const raw = (data as ItemRow).embedding;
+  if (Array.isArray(raw) && raw.every((value) => typeof value === "number")) {
+    return raw as number[];
+  }
+  if (typeof raw === "string" && raw.startsWith("[") && raw.endsWith("]")) {
+    const vector = raw.slice(1, -1).split(",").map(Number);
+    if (vector.every(Number.isFinite)) return vector;
+  }
+  throw new Error("Supabase returned an invalid item embedding.");
 }
 
 export async function updateItemStatus(id: string, status: RecoveryState): Promise<void> {
-  await getAdminDb().collection(ITEMS_COLLECTION).doc(id).update({
-    status,
-    updatedAt: FieldValue.serverTimestamp(),
-  });
+  const { error } = await getSupabaseAdminClient()
+    .from("items")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", id);
+  throwIfSupabaseError(error, "item status update");
 }
 
 export interface ListItemsQuery {
@@ -193,69 +207,50 @@ export async function listItems(queryParams: ListItemsQuery): Promise<{
   items: StoredItem[];
   nextCursor: string | null;
 }> {
-  let query: FirebaseFirestore.Query = getAdminDb().collection(ITEMS_COLLECTION);
-
-  if (queryParams.type) {
-    query = query.where("type", "==", queryParams.type);
-  }
-  if (queryParams.category) {
-    query = query.where("category", "==", queryParams.category);
-  }
-  if (queryParams.ownerId) {
-    query = query.where("ownerId", "==", queryParams.ownerId);
-  }
-
-  query = query.orderBy("createdAt", "desc");
+  const client = getSupabaseAdminClient();
+  let query = client.from("items").select("*");
+  if (queryParams.type) query = query.eq("type", queryParams.type);
+  if (queryParams.category) query = query.eq("category", queryParams.category);
+  if (queryParams.ownerId) query = query.eq("owner_id", queryParams.ownerId);
 
   if (queryParams.cursor) {
-    const cursorDoc = await getAdminDb().collection(ITEMS_COLLECTION).doc(queryParams.cursor).get();
-    if (cursorDoc.exists) {
-      query = query.startAfter(cursorDoc);
-    }
+    const cursor = await client
+      .from("items")
+      .select("created_at")
+      .eq("id", queryParams.cursor)
+      .maybeSingle();
+    throwIfSupabaseError(cursor.error, "item cursor lookup");
+    if (cursor.data) query = query.lt("created_at", cursor.data.created_at);
   }
 
-  const snap = await query.limit(queryParams.limit + 1).get();
-  const hasMore = snap.docs.length > queryParams.limit;
-  const pageDocs = hasMore ? snap.docs.slice(0, queryParams.limit) : snap.docs;
-
-  const items = pageDocs.map((doc) => docToStoredItem(doc.id, doc.data()));
-  const lastDoc = pageDocs[pageDocs.length - 1];
-
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .limit(queryParams.limit + 1);
+  throwIfSupabaseError(error, "item listing");
+  const rows = (data ?? []) as ItemRow[];
+  const hasMore = rows.length > queryParams.limit;
+  const page = hasMore ? rows.slice(0, queryParams.limit) : rows;
   return {
-    items,
-    nextCursor: hasMore && lastDoc ? lastDoc.id : null,
+    items: page.map(docToStoredItem),
+    nextCursor: hasMore ? String(page[page.length - 1]?.id ?? "") || null : null,
   };
 }
 
-/**
- * Stage 2 Firestore Vector Search using COSINE similarity, pre-filtered by opposite type and category.
- */
 export async function findNearestVectorCandidates(params: {
   targetType: ItemType;
   category: ItemCategory;
   queryVector: number[];
   limit: number;
 }): Promise<Array<{ item: StoredItem; vectorDistance: number }>> {
-  const baseQuery = getAdminDb()
-    .collection(ITEMS_COLLECTION)
-    .where("type", "==", params.targetType)
-    .where("category", "==", params.category);
-
-  const vectorQuery = baseQuery.findNearest({
-    vectorField: "embedding",
-    queryVector: params.queryVector,
-    limit: params.limit,
-    distanceMeasure: "COSINE",
-    distanceResultField: "_vectorDistance",
+  const { data, error } = await getSupabaseAdminClient().rpc("find_nearest_vector_candidates", {
+    p_target_type: params.targetType,
+    p_category: params.category,
+    p_query_embedding: `[${params.queryVector.join(",")}]`,
+    p_limit: params.limit,
   });
-
-  const snap = await vectorQuery.get();
-  return snap.docs.map((doc) => {
-    const data = doc.data();
-    const rawDist = typeof data._vectorDistance === "number" ? data._vectorDistance : 1;
-    return {
-      item: docToStoredItem(doc.id, data),
-      vectorDistance: rawDist,
-    };
-  });
+  throwIfSupabaseError(error, "vector search");
+  return (data ?? []).map((candidate: { item: ItemRow; vector_distance: number }) => ({
+    item: docToStoredItem(candidate.item),
+    vectorDistance: Number(candidate.vector_distance),
+  }));
 }

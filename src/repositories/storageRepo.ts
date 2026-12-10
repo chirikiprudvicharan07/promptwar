@@ -1,5 +1,8 @@
-import { getAdminStorage } from "./firebaseAdmin";
+import { getSupabaseAdminClient } from "./supabaseClients";
+import { throwIfSupabaseError } from "./supabaseResult";
 import { ForbiddenError } from "@/domain/errors";
+
+const ITEM_PHOTOS_BUCKET = "item-photos";
 
 export async function uploadSanitizedImage(
   ownerId: string,
@@ -8,24 +11,24 @@ export async function uploadSanitizedImage(
   mimeType: "image/webp"
 ): Promise<string> {
   const storagePath = `items/${ownerId}/${uploadId}/photo.webp`;
-  const bucket = getAdminStorage().bucket();
-  const file = bucket.file(storagePath);
-
-  await file.save(buffer, {
-    contentType: mimeType,
-    resumable: false,
-    metadata: {
-      cacheControl: "private, max-age=3600",
-    },
-  });
-
+  const { error } = await getSupabaseAdminClient()
+    .storage.from(ITEM_PHOTOS_BUCKET)
+    .upload(storagePath, buffer, {
+      contentType: mimeType,
+      cacheControl: "3600",
+      upsert: false,
+    });
+  throwIfSupabaseError(error, "photo upload");
   return storagePath;
 }
 
 export async function downloadImageBytes(storagePath: string): Promise<Buffer> {
-  const bucket = getAdminStorage().bucket();
-  const [bytes] = await bucket.file(storagePath).download();
-  return bytes;
+  const { data, error } = await getSupabaseAdminClient()
+    .storage.from(ITEM_PHOTOS_BUCKET)
+    .download(storagePath);
+  throwIfSupabaseError(error, "photo download");
+  if (!data) throw new Error("Supabase photo download returned no data.");
+  return Buffer.from(await data.arrayBuffer());
 }
 
 export async function getSignedReadUrl(
@@ -33,24 +36,12 @@ export async function getSignedReadUrl(
   expiresMinutes = 15
 ): Promise<string | null> {
   if (!storagePath) return null;
-
-  // In local emulator mode, signed URLs are unavailable; return emulator download URL
-  if (process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
-    const bucketName = getAdminStorage().bucket().name;
-    const encoded = encodeURIComponent(storagePath);
-    return `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${bucketName}/o/${encoded}?alt=media`;
-  }
-
-  try {
-    const bucket = getAdminStorage().bucket();
-    const [url] = await bucket.file(storagePath).getSignedUrl({
-      action: "read",
-      expires: Date.now() + expiresMinutes * 60_000,
-    });
-    return url;
-  } catch {
-    return null;
-  }
+  const { data, error } = await getSupabaseAdminClient()
+    .storage.from(ITEM_PHOTOS_BUCKET)
+    .createSignedUrl(storagePath, expiresMinutes * 60);
+  throwIfSupabaseError(error, "signed photo URL creation");
+  if (!data?.signedUrl) throw new Error("Supabase did not return a signed photo URL.");
+  return data.signedUrl;
 }
 
 export function assertStoragePathOwnership(storagePath: string, uid: string): void {
