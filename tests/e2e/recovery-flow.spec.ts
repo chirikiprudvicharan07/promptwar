@@ -340,6 +340,9 @@ test.describe("Full Recovery Lifecycle E2E (with failure cases & WCAG 2.2 AA)", 
 
     // 1. Report LOST item
     await page.goto("/report?type=LOST");
+    await page
+      .getByLabel(/example landmark preset/i)
+      .selectOption("Central Transit Hub — Main Concourse");
     await page.getByLabel(/short title/i).fill("Navy Bellroy Leather Wallet");
     await page
       .getByLabel(/detailed description/i)
@@ -349,6 +352,9 @@ test.describe("Full Recovery Lifecycle E2E (with failure cases & WCAG 2.2 AA)", 
 
     // 2. Report FOUND item — failure case first (missing required photo), then upload & submit
     await page.goto("/report?type=FOUND");
+    await page
+      .getByLabel(/example landmark preset/i)
+      .selectOption("Central Transit Hub — Main Concourse");
     await page.getByLabel(/short title/i).fill("Dark Blue Leather Wallet");
     await page
       .getByLabel(/detailed description/i)

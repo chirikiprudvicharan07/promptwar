@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const testPort = Number.parseInt(process.env.PLAYWRIGHT_PORT ?? "3100", 10);
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
@@ -8,7 +10,7 @@ export default defineConfig({
   workers: 1,
   reporter: "list",
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: `http://localhost:${testPort}`,
     trace: "on-first-retry",
   },
   projects: [
@@ -21,9 +23,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev -- --port 3000",
-    url: "http://localhost:3000/api/health",
-    reuseExistingServer: !process.env.CI,
+    command: `npm run dev -- --port ${testPort}`,
+    url: `http://localhost:${testPort}/api/health`,
+    reuseExistingServer: false,
     timeout: 120_000,
     env: {
       NEXT_PUBLIC_E2E_AUTH_MOCK: "true",
