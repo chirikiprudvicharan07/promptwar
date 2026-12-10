@@ -160,6 +160,16 @@ export async function getPrivateItemDetails(id: string): Promise<PrivateItemDeta
   };
 }
 
+export async function getItemEmbedding(id: string): Promise<number[] | null> {
+  const doc = await getAdminDb().collection(ITEMS_COLLECTION).doc(id).get();
+  if (!doc.exists) return null;
+  const raw = doc.data()?.embedding as { toArray?: () => number[] } | number[] | undefined;
+  if (!raw) return null;
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw.toArray === "function") return raw.toArray();
+  return null;
+}
+
 export async function updateItemStatus(id: string, status: RecoveryState): Promise<void> {
   await getAdminDb().collection(ITEMS_COLLECTION).doc(id).update({
     status,

@@ -17,6 +17,7 @@ import {
   downloadImageBytes,
   getSignedReadUrl,
 } from "@/repositories/storageRepo";
+import { runMatchingPipeline } from "./matchingService";
 
 /**
  * Determines whether a requester may view the full photo URL of an item.
@@ -110,6 +111,21 @@ export async function reportNewItem(
     },
     embedding,
   });
+
+  try {
+    const matches = await runMatchingPipeline({
+      itemId: stored.id,
+      embedding,
+      sourceItem: stored,
+    });
+    if (matches.length > 0) {
+      stored.status = "MATCH_FOUND";
+    }
+  } catch (err) {
+    // Do not discard a newly saved item report if vector index / matching temporarily fails;
+    // the user can re-trigger matching from the item page.
+    console.warn("Auto-matching deferred for item", stored.id, err);
+  }
 
   const signedUrl = await resolveAuthorizedPhotoUrl(stored, user.uid);
   return toPublicItemView(stored, signedUrl);
