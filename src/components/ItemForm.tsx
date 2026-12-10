@@ -14,6 +14,7 @@ import { compressImageInBrowser } from "@/lib/imageCompression";
 import { useAuth } from "./AuthProvider";
 import { LocationPicker } from "./LocationPicker";
 import { RouteStopsEditor } from "./RouteStopsEditor";
+import { VoiceRecorderPanel } from "./VoiceRecorderPanel";
 
 const CATEGORY_LABELS: Record<ItemCategory, string> = {
   ELECTRONICS: "Electronics (phone, laptop, earbuds)",
@@ -173,6 +174,20 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
           <span>{error}</span>
         </div>
       )}
+
+      <VoiceRecorderPanel
+        disabled={!user || submitting}
+        getIdToken={getIdToken}
+        onTranscribed={(ext) => {
+          setType(ext.type);
+          setCategory(ext.category);
+          setTitle(ext.title);
+          setDescription(ext.description);
+          if (ext.locationLabel) {
+            setLocation((prev) => ({ ...prev, label: ext.locationLabel! }));
+          }
+        }}
+      />
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold text-slate-900">Report Type *</legend>
