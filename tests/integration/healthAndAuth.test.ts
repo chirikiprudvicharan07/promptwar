@@ -25,6 +25,7 @@ describe("Phase 1 API routes", () => {
         supabaseServerConfigured: boolean;
         itemSchemaReady: boolean;
         geminiConfigured: boolean;
+        appSecretPepperConfigured: boolean;
         reportSubmissionReady: boolean;
       };
     };
@@ -37,6 +38,7 @@ describe("Phase 1 API routes", () => {
       supabaseServerConfigured: false,
       itemSchemaReady: false,
       geminiConfigured: false,
+      appSecretPepperConfigured: expect.any(Boolean),
       reportSubmissionReady: false,
     });
   });

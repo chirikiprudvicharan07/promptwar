@@ -8,6 +8,9 @@ export async function GET(): Promise<NextResponse> {
     (env.SUPABASE_URL ?? env.NEXT_PUBLIC_SUPABASE_URL) && env.SUPABASE_SERVICE_ROLE_KEY
   );
   const geminiConfigured = Boolean(env.GEMINI_API_KEY);
+  const appSecretPepperConfigured =
+    env.APP_SECRET_PEPPER.length >= 32 &&
+    env.APP_SECRET_PEPPER !== "dev-only-secret-pepper-replace-in-prod";
   let itemSchemaReady = false;
 
   if (supabaseServerConfigured) {
@@ -33,7 +36,12 @@ export async function GET(): Promise<NextResponse> {
       supabaseServerConfigured,
       itemSchemaReady,
       geminiConfigured,
-      reportSubmissionReady: supabaseServerConfigured && itemSchemaReady && geminiConfigured,
+      appSecretPepperConfigured,
+      reportSubmissionReady:
+        supabaseServerConfigured &&
+        itemSchemaReady &&
+        geminiConfigured &&
+        appSecretPepperConfigured,
     },
     models: {
       flash: env.GEMINI_FLASH_MODEL,

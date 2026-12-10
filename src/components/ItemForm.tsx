@@ -76,7 +76,7 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
         setReportSubmissionReady(ready);
         if (!ready) {
           setBackendStatusMessage(
-            "Live report submission is not configured on this deployment. The Supabase server credentials, database migration, and Gemini API key must be set up first."
+            "Live report submission is not configured on this deployment. Configure the Supabase server credentials, apply the database migration, and add Gemini and secure handover secrets. The sample walkthrough remains available on the homepage."
           );
         }
       })
@@ -194,34 +194,33 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6" noValidate>
-      {!user && (
+      {!user && reportSubmissionReady !== false && (
         <div
           role="note"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
         >
           <span>
-            {reportSubmissionReady === false
-              ? "Live submissions are unavailable on this deployment. Try the interactive walkthrough on the homepage."
-              : "Sign in or create an account to submit a report. Demo personas are examples only."}
+            Sign in or create an account to submit a report. Demo personas are examples only.
           </span>
-          {reportSubmissionReady !== false && (
-            <Link
-              href={`/auth?next=${encodeURIComponent("/report")}`}
-              className="rounded-md bg-amber-800 px-3 py-1.5 font-semibold text-white hover:bg-amber-900"
-            >
-              Sign in to submit
-            </Link>
-          )}
+          <Link
+            href={`/auth?next=${encodeURIComponent("/report")}`}
+            className="rounded-md bg-amber-800 px-3 py-1.5 font-semibold text-white hover:bg-amber-900"
+          >
+            Sign in to submit
+          </Link>
         </div>
       )}
 
       {reportSubmissionReady === false && (
-        <p
+        <div
           role="status"
           className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
         >
-          {backendStatusMessage}
-        </p>
+          <p>{backendStatusMessage}</p>
+          <Link href="/" className="mt-2 inline-block font-semibold underline">
+            Open the sample walkthrough
+          </Link>
+        </div>
       )}
 
       {error && (

@@ -8,6 +8,7 @@ interface BackendCapabilities {
   supabaseServerConfigured: boolean;
   itemSchemaReady: boolean;
   geminiConfigured: boolean;
+  appSecretPepperConfigured: boolean;
   reportSubmissionReady: boolean;
 }
 
@@ -20,6 +21,7 @@ const CHECKS: Array<{ key: keyof BackendCapabilities; label: string }> = [
   { key: "supabaseServerConfigured", label: "Server database credentials" },
   { key: "itemSchemaReady", label: "Database schema" },
   { key: "geminiConfigured", label: "Gemini AI services" },
+  { key: "appSecretPepperConfigured", label: "Secure handover secret" },
 ];
 
 export function BackendReadiness() {
@@ -44,6 +46,7 @@ export function BackendReadiness() {
           supabaseServerConfigured: values.supabaseServerConfigured === true,
           itemSchemaReady: values.itemSchemaReady === true,
           geminiConfigured: values.geminiConfigured === true,
+          appSecretPepperConfigured: values.appSecretPepperConfigured === true,
           reportSubmissionReady: values.reportSubmissionReady === true,
         });
       })
@@ -94,8 +97,8 @@ export function BackendReadiness() {
             {error
               ? `${error} The sample walkthrough remains available below.`
               : ready
-                ? "Supabase, the item schema, and Gemini are configured. The walkthrough below remains sample data."
-                : "The walkthrough below is a simulation. Live submissions require Supabase server credentials, the database schema, and Gemini configuration."}
+                ? "Supabase, the item schema, Gemini, and the secure handover secret are configured. The walkthrough below remains sample data."
+                : "The walkthrough below is a simulation. Live submissions require Supabase server credentials, the database schema, Gemini, and a secure handover secret."}
           </p>
           {capabilities && (
             <ul className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">

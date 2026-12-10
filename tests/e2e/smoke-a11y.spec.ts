@@ -17,11 +17,10 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
 
     await page.goto("/report?type=LOST");
     await expect(
-      page.getByText(/live submissions are unavailable on this deployment/i)
+      page.getByText(/configure the supabase server credentials, apply the database migration/i)
     ).toBeVisible();
-    await expect(
-      page.getByText(/live report submission is not configured on this deployment/i)
-    ).toBeVisible();
+    await expect(page.getByRole("status")).toHaveCount(1);
+    await expect(page.getByRole("link", { name: /open the sample walkthrough/i })).toBeVisible();
     await expect(page.getByRole("button", { name: "Backend Setup Required" })).toBeDisabled();
     await expect(page.getByRole("button", { name: /sign in with google/i })).toHaveCount(0);
 
