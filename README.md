@@ -136,6 +136,7 @@ stateDiagram-v2
 - `aria-live="polite"` status regions for upload/AI progress, `AgentTimeline`, and notification inbox updates.
 - Gemini-generated `imageAltText` for every uploaded item photo.
 - Full text alternative to Google Maps (landmark preset dropdown, place description, latitude/longitude inputs, and optional device GPS button).
+- Device location requests a fresh high-accuracy fix; the reported accuracy radius is shown, and reports require an explicit location choice instead of silently defaulting to a fixed city coordinate. Device/browser accuracy still varies.
 - Verified with `@axe-core/playwright` (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`).
 
 ---

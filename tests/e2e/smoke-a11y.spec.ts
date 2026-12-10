@@ -2,6 +2,29 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 test.describe("Phase 1 UI & Accessibility Smoke", () => {
+  test("GPS selection uses a fresh high-accuracy fix and shows its reported accuracy", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["geolocation"]);
+    await context.setGeolocation({
+      latitude: 37.7749,
+      longitude: -122.4194,
+      accuracy: 14,
+    });
+
+    await page.goto("/report");
+    await expect(page.getByLabel("Latitude *")).toHaveValue("");
+    await expect(page.getByLabel("Longitude *")).toHaveValue("");
+    await expect(page.getByLabel(/place description/i)).toHaveValue("");
+    await page.getByRole("button", { name: /use my gps/i }).click();
+
+    await expect(page.getByLabel("Latitude *")).toHaveValue("37.7749");
+    await expect(page.getByLabel("Longitude *")).toHaveValue("-122.4194");
+    await expect(page.getByText(/device-reported accuracy: approximately 14 m/i)).toBeVisible();
+    await expect(page.getByText(/estimated radius, not a guarantee/i)).toBeVisible();
+  });
+
   test("home and shell pages render with security headers and pass WCAG 2.2 AA axe checks", async ({
     page,
   }) => {

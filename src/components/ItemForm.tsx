@@ -45,10 +45,11 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
     return now.toISOString().slice(0, 16);
   });
   const [location, setLocation] = useState<GeoLocation>({
-    label: "Central Transit Hub — Main Concourse",
-    lat: 37.7897,
-    lng: -122.4014,
+    label: "",
+    lat: 0,
+    lng: 0,
   });
+  const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [routeStops, setRouteStops] = useState<RouteStop[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -61,6 +62,13 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
 
     if (!user) {
       setError("Please sign in with Google before submitting a report.");
+      return;
+    }
+
+    if (!locationConfirmed) {
+      setError(
+        "Choose your actual location with GPS, the map, a preset, or enter and confirm coordinates."
+      );
       return;
     }
 
@@ -315,7 +323,14 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
         )}
       </div>
 
-      <LocationPicker value={location} onChange={setLocation} />
+      <LocationPicker
+        value={location}
+        onChange={(next) => {
+          setLocation(next);
+          setLocationConfirmed(false);
+        }}
+        onConfirmChange={setLocationConfirmed}
+      />
 
       {type === "LOST" && <RouteStopsEditor stops={routeStops} onChange={setRouteStops} />}
 

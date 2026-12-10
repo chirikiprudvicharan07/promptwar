@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { MapPin, Navigation } from "lucide-react";
+import { Loader2, MapPin, Navigation } from "lucide-react";
 import type { GeoLocation } from "@/domain/schemas";
 import { getClientEnv } from "@/config/env";
 
@@ -12,14 +12,27 @@ const LOCATION_PRESETS: readonly GeoLocation[] = [
   { label: "City Waterfront Ferry Terminal", lat: 37.7955, lng: -122.3937 },
 ];
 
+function getManualLocationLabel(label: string): string {
+  return /^(Current device location|Pinned location) \(/.test(label)
+    ? "Manually entered location"
+    : label;
+}
+
 interface LocationPickerProps {
   value: GeoLocation;
   onChange: (next: GeoLocation) => void;
+  onConfirmChange: (confirmed: boolean) => void;
 }
 
-export function LocationPicker({ value, onChange }: LocationPickerProps) {
+export function LocationPicker({ value, onChange, onConfirmChange }: LocationPickerProps) {
   const [showMap, setShowMap] = useState(false);
   const [mapStatus, setMapStatus] = useState<string>("");
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [gettingGps, setGettingGps] = useState(false);
+  const [coordinateDraft, setCoordinateDraft] = useState({
+    lat: value.label ? String(value.lat) : "",
+    lng: value.label ? String(value.lng) : "",
+  });
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<google.maps.Map | null>(null);
   const markerInstanceRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
@@ -84,12 +97,15 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
           if (!e.latLng) return;
           const nextLat = Number(e.latLng.lat().toFixed(6));
           const nextLng = Number(e.latLng.lng().toFixed(6));
+          setCoordinateDraft({ lat: String(nextLat), lng: String(nextLng) });
+          setGpsAccuracy(null);
           marker.position = { lat: nextLat, lng: nextLng };
           onChangeRef.current({
             lat: nextLat,
             lng: nextLng,
-            label: latestValueRef.current.label || `Pinned (${nextLat}, ${nextLng})`,
+            label: `Pinned location (${nextLat}, ${nextLng})`,
           });
+          onConfirmChange(true);
           setMapStatus(`Pinned coordinates ${nextLat}, ${nextLng}`);
         });
 
@@ -114,6 +130,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
     hasMapsKey,
     env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
     env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID,
+    onConfirmChange,
   ]);
 
   useEffect(() => {
@@ -125,24 +142,75 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
 
   function useCurrentBrowserLocation() {
     if (!navigator.geolocation) {
-      setMapStatus("Browser geolocation is unavailable. Enter a landmark or coordinates below.");
+      setMapStatus(
+        "Device location is unavailable. Check that this page uses HTTPS and that location services are enabled."
+      );
       return;
     }
+    setGettingGps(true);
+    setMapStatus("Requesting a fresh, high-accuracy device location…");
+    setGpsAccuracy(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
+        const accuracy = Math.max(1, Math.round(pos.coords.accuracy));
+        setGettingGps(false);
+        setCoordinateDraft({ lat: String(lat), lng: String(lng) });
         onChange({
           lat,
           lng,
-          label: value.label || `Current location (${lat}, ${lng})`,
+          label: `Current device location (${lat}, ${lng})`,
         });
-        setMapStatus(`Updated coordinates from device GPS: ${lat}, ${lng}`);
+        onConfirmChange(true);
+        setGpsAccuracy(accuracy);
+        mapInstanceRef.current?.setZoom(17);
+        setMapStatus(
+          `Device location updated. The device reports an accuracy radius of about ${accuracy} meters. Accuracy depends on your device and surroundings.`
+        );
       },
-      () => {
-        setMapStatus("Location permission denied. Use the preset or coordinate inputs below.");
-      }
+      (error) => {
+        setGettingGps(false);
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was denied. Allow location access in your browser and try again."
+            : error.code === error.POSITION_UNAVAILABLE
+              ? "Your device could not determine a location. Check device location services or enter coordinates manually."
+              : "Getting a location timed out. Try again outdoors or enter coordinates manually.";
+        setMapStatus(message);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 }
     );
+  }
+
+  function confirmManualLocation() {
+    const lat = Number(coordinateDraft.lat);
+    const lng = Number(coordinateDraft.lng);
+    if (
+      !value.label.trim() ||
+      !coordinateDraft.lat.trim() ||
+      !coordinateDraft.lng.trim() ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      setMapStatus("Enter a place description and valid latitude and longitude before confirming.");
+      onConfirmChange(false);
+      return;
+    }
+
+    onChange({
+      ...value,
+      lat,
+      lng,
+      label: getManualLocationLabel(value.label.trim()),
+    });
+    onConfirmChange(true);
+    setGpsAccuracy(null);
+    setMapStatus("Location confirmed from the place description and coordinates you entered.");
   }
 
   return (
@@ -154,18 +222,26 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor="location-preset" className="block text-xs font-semibold text-slate-700">
-            Quick landmark preset (keyboard &amp; screen-reader friendly)
+            Example landmark preset (San Francisco)
           </label>
           <select
             id="location-preset"
             value=""
             onChange={(e) => {
               const chosen = LOCATION_PRESETS.find((p) => p.label === e.target.value);
-              if (chosen) onChange(chosen);
+              if (chosen) {
+                setCoordinateDraft({ lat: String(chosen.lat), lng: String(chosen.lng) });
+                setGpsAccuracy(null);
+                onChange(chosen);
+                onConfirmChange(true);
+                setMapStatus(
+                  "Example San Francisco location selected. Confirm it matches your report."
+                );
+              }
             }}
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
           >
-            <option value="">Choose a nearby landmark…</option>
+            <option value="">Choose an example location…</option>
             {LOCATION_PRESETS.map((preset) => (
               <option key={preset.label} value={preset.label}>
                 {preset.label}
@@ -178,10 +254,15 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
           <button
             type="button"
             onClick={useCurrentBrowserLocation}
+            disabled={gettingGps}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
           >
-            <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Use my GPS</span>
+            {gettingGps ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{gettingGps ? "Getting location…" : "Use my GPS"}</span>
           </button>
 
           <button
@@ -207,7 +288,10 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
           minLength={2}
           maxLength={200}
           value={value.label}
-          onChange={(e) => onChange({ ...value, label: e.target.value })}
+          onChange={(e) => {
+            onChange({ ...value, label: e.target.value });
+            onConfirmChange(false);
+          }}
           placeholder="e.g., Central Station Ticket Counter, 2nd Floor"
           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
         />
@@ -225,8 +309,21 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
             min={-90}
             max={90}
             required
-            value={value.lat}
-            onChange={(e) => onChange({ ...value, lat: Number(e.target.value) })}
+            value={coordinateDraft.lat}
+            onChange={(e) => {
+              const lat = e.target.value;
+              setCoordinateDraft((current) => ({ ...current, lat }));
+              onConfirmChange(false);
+              setGpsAccuracy(null);
+              if (lat.trim() && coordinateDraft.lng.trim()) {
+                onChange({
+                  ...value,
+                  label: getManualLocationLabel(value.label),
+                  lat: Number(lat),
+                  lng: Number(coordinateDraft.lng),
+                });
+              }
+            }}
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
           />
         </div>
@@ -241,12 +338,40 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
             min={-180}
             max={180}
             required
-            value={value.lng}
-            onChange={(e) => onChange({ ...value, lng: Number(e.target.value) })}
+            value={coordinateDraft.lng}
+            onChange={(e) => {
+              const lng = e.target.value;
+              setCoordinateDraft((current) => ({ ...current, lng }));
+              onConfirmChange(false);
+              setGpsAccuracy(null);
+              if (coordinateDraft.lat.trim() && lng.trim()) {
+                onChange({
+                  ...value,
+                  label: getManualLocationLabel(value.label),
+                  lat: Number(coordinateDraft.lat),
+                  lng: Number(lng),
+                });
+              }
+            }}
             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
           />
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={confirmManualLocation}
+        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+      >
+        Confirm entered location
+      </button>
+
+      {gpsAccuracy !== null && (
+        <p className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+          Device-reported accuracy: approximately {gpsAccuracy} m. This is an estimated radius, not
+          a guarantee; accuracy can be worse indoors or when location services use network data.
+        </p>
+      )}
 
       {showMap && (
         <div className="space-y-2">
