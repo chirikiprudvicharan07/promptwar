@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from "firebase/auth";
 import {
   getClientAuth,
@@ -26,6 +26,22 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function resolvePlaywrightMockUser(): User | null {
+  if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK !== "true" || typeof window === "undefined") {
+    return null;
+  }
+  const win = window as unknown as {
+    __E2E_MOCK_USER__?: { uid: string; displayName: string; token: string };
+  };
+  if (!win.__E2E_MOCK_USER__) return null;
+  const mock = win.__E2E_MOCK_USER__;
+  return {
+    uid: mock.uid,
+    displayName: mock.displayName,
+    getIdToken: async () => mock.token,
+  } as unknown as User;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const configured = isFirebaseConfigured();
   const [user, setUser] = useState<User | null>(null);
@@ -37,6 +53,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const demoRoleSwitchEnabled = env.NEXT_PUBLIC_ENABLE_DEMO_ROLE_SWITCH;
 
   useEffect(() => {
+    if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK === "true") {
+      let cancelled = false;
+      void Promise.resolve().then(() => {
+        if (cancelled) return;
+        const mockUser = resolvePlaywrightMockUser();
+        if (mockUser) {
+          setUser(mockUser);
+        }
+        setLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     if (!configured) {
       return;
     }
@@ -78,10 +109,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await signOut(getClientAuth());
   }
 
-  async function getIdToken(): Promise<string | null> {
+  const getIdToken = useCallback(async (): Promise<string | null> => {
     if (!user) return null;
     return user.getIdToken();
-  }
+  }, [user]);
 
   return (
     <AuthContext.Provider

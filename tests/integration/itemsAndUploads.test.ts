@@ -39,6 +39,10 @@ vi.mock("@/ai/embedItem", () => ({
   embedItemWithGemini: mocks.embedItem,
 }));
 
+vi.mock("@/services/matchingService", () => ({
+  runMatchingPipeline: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock("@/repositories/itemRepo", async () => {
   const actual =
     await vi.importActual<typeof import("@/repositories/itemRepo")>("@/repositories/itemRepo");

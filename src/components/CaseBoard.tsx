@@ -7,11 +7,12 @@ import type { ItemType, PublicItemView } from "@/domain/schemas";
 import { useAuth } from "./AuthProvider";
 
 export function CaseBoard() {
-  const { user, getIdToken, loading: authLoading } = useAuth();
+  const { user, getIdToken, loading: authLoading, demoRoleSwitchEnabled } = useAuth();
   const [items, setItems] = useState<PublicItemView[]>([]);
   const [typeFilter, setTypeFilter] = useState<"ALL" | ItemType>("ALL");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchItems = useCallback(
@@ -46,6 +47,25 @@ export function CaseBoard() {
     },
     [user, getIdToken, typeFilter]
   );
+
+  async function adoptDemoCases() {
+    setSeeding(true);
+    setError(null);
+    try {
+      const token = await getIdToken();
+      const res = await fetch("/api/demo/adopt", {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const json = (await res.json()) as { error?: { message: string } };
+      if (!res.ok) throw new Error(json.error?.message || "Failed to load demo cases.");
+      await fetchItems();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load demo cases.");
+    } finally {
+      setSeeding(false);
+    }
+  }
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -106,7 +126,17 @@ export function CaseBoard() {
         <h2 id="case-board-heading" className="text-xl font-bold text-slate-900">
           Active Case Board
         </h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {demoRoleSwitchEnabled && (
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={() => void adoptDemoCases()}
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 disabled:bg-slate-200"
+            >
+              {seeding ? "Loading Demo Cases…" : "Load Sample Judge Cases"}
+            </button>
+          )}
           <label htmlFor="case-type-filter" className="text-xs font-semibold text-slate-700">
             Filter
           </label>
