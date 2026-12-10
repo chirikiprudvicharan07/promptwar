@@ -16,8 +16,9 @@ export default async function ReportPage({
           Report a Lost or Found Item
         </h1>
         <p className="mt-1 text-sm text-slate-700">
-          Gemini extracts structured attributes and generates a 768-dimension embedding so potential
-          matches are discovered automatically while private details remain hidden.
+          Add the item details, photo, and location. When the live backend is configured, Gemini
+          extracts matching attributes while private ownership clues stay hidden from public
+          listings.
         </p>
       </div>
 

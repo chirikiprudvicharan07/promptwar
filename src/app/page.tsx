@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ShieldCheck, Sparkles, MapPin, ArrowRight } from "lucide-react";
 import { CaseBoard } from "@/components/CaseBoard";
 import { GuidedDemoPanel } from "@/components/GuidedDemoPanel";
+import { BackendReadiness } from "@/components/BackendReadiness";
 
 export default function HomePage() {
   return (
@@ -16,9 +17,9 @@ export default function HomePage() {
             Reunite lost belongings without exposing private details.
           </h1>
           <p className="text-base leading-relaxed text-slate-700">
-            Report a lost or found item with a photo, description, time, and location. Our
-            three-stage Gemini pipeline narrows candidates efficiently, runs hidden-attribute
-            ownership verification, and coordinates a safe public handover with a one-time code.
+            Find belongings through staged matching, private ownership verification, and safe
+            handover. Explore the complete sample flow in the interactive walkthrough; live reports
+            become available when the backend services are configured.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
             <Link
@@ -37,6 +38,8 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <BackendReadiness />
 
       <section aria-labelledby="how-it-works-heading" className="grid gap-4 sm:grid-cols-3">
         <h2 id="how-it-works-heading" className="sr-only">

@@ -72,7 +72,8 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
   test("completes the clearly labeled simulated recovery walkthrough", async ({ page }) => {
     const apiRequests: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname.startsWith("/api/")) {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith("/api/") && path !== "/api/health") {
         apiRequests.push(request.url());
       }
     });
@@ -80,6 +81,12 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
     await page.goto("/");
     await expect(
       page.getByRole("heading", { name: "Interactive Judge Walkthrough" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Interactive demo ready · live reports unavailable" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: /how the lost & found detective works/i })
     ).toBeVisible();
     await expect(
       page.getByText(/does not call AI, access the database, create reports/i)
@@ -95,7 +102,7 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
     await page.getByLabel("What was inside the wallet?").fill("Green metro card");
     await page.getByRole("button", { name: /check sample answer/i }).click();
     await expect(page.getByRole("heading", { name: "Fraud review" })).toBeVisible();
-    await expect(page.getByRole("status")).toContainText(/sample ownership verified/i);
+    await expect(page.getByText(/sample ownership verified/i)).toBeVisible();
 
     await page.getByRole("button", { name: /continue to sample handover/i }).click();
     await page.getByLabel("Sample one-time code").fill("000000");
