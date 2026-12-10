@@ -37,6 +37,7 @@ export interface StoredClaim {
 export interface PrivateClaimSecrets {
   expectedAnswers: Array<{ questionId: string; expectedFact: string }>;
   handoverOtpHash: string | null;
+  encryptedOtpForClaimant?: string | null;
   attemptHistory: Array<{
     submittedAt: string;
     answers: Array<{ questionId: string; answer: string }>;
@@ -156,6 +157,8 @@ export async function getPrivateClaimSecrets(claimId: string): Promise<PrivateCl
       ? (data.expectedAnswers as PrivateClaimSecrets["expectedAnswers"])
       : [],
     handoverOtpHash: typeof data.handoverOtpHash === "string" ? data.handoverOtpHash : null,
+    encryptedOtpForClaimant:
+      typeof data.encryptedOtpForClaimant === "string" ? data.encryptedOtpForClaimant : null,
     attemptHistory: Array.isArray(data.attemptHistory)
       ? (data.attemptHistory as PrivateClaimSecrets["attemptHistory"])
       : [],
@@ -207,6 +210,7 @@ export async function setClaimHandover(params: {
   status: RecoveryState;
   handover: HandoverPublicInfo;
   otpHash: string;
+  encryptedOtpForClaimant: string;
 }): Promise<void> {
   const db = getAdminDb();
   const claimRef = db.collection(CLAIMS_COLLECTION).doc(params.claimId);
@@ -224,6 +228,7 @@ export async function setClaimHandover(params: {
   });
   batch.update(secretsRef, {
     handoverOtpHash: params.otpHash,
+    encryptedOtpForClaimant: params.encryptedOtpForClaimant,
   });
   await batch.commit();
 }
@@ -241,6 +246,7 @@ export async function markClaimRecovered(claimId: string): Promise<void> {
   });
   batch.update(secretsRef, {
     handoverOtpHash: null,
+    encryptedOtpForClaimant: null,
   });
   await batch.commit();
 }

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { getServerEnv } from "@/config/env";
 import { MATCHING_CONFIG } from "@/config/matching";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/domain/errors";
+import { decryptOtpForClaimant } from "@/domain/handover";
 import { assertTransition } from "@/domain/stateMachine";
 import { evaluateVerificationAttempt } from "@/domain/verification";
 import { runRecoveryAgentTurn } from "@/ai/recoveryAgent";
@@ -32,6 +34,7 @@ export interface ClaimDetailBundle {
   claim: StoredClaim;
   timeline: AgentTimelineEvent[];
   foundPhotoUrl: string | null;
+  claimantHandoverOtp: string | null;
 }
 
 function toConfidenceBand(confidence: number): "HIGH" | "MEDIUM" | "LOW" {
@@ -393,10 +396,22 @@ export async function getClaimBundleForUser(
     foundPhotoUrl = await getSignedReadUrl(foundItem.photo.storagePath);
   }
 
+  let claimantHandoverOtp: string | null = null;
+  if (requesterUid === claim.claimantId && claim.status === "HANDOVER_SCHEDULED") {
+    const secrets = await getPrivateClaimSecrets(claim.id);
+    if (secrets?.encryptedOtpForClaimant) {
+      claimantHandoverOtp = decryptOtpForClaimant(
+        secrets.encryptedOtpForClaimant,
+        getServerEnv().APP_SECRET_PEPPER
+      );
+    }
+  }
+
   return {
     claim,
     timeline,
     foundPhotoUrl,
+    claimantHandoverOtp,
   };
 }
 

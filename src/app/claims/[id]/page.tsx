@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { AgentTimeline } from "@/components/AgentTimeline";
+import { HandoverPanel } from "@/components/HandoverPanel";
 import { VerificationPanel } from "@/components/VerificationPanel";
 import type { ClaimDetailBundle } from "@/services/verificationService";
 
@@ -106,7 +107,7 @@ export default function ClaimDetailPage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const { claim, timeline, foundPhotoUrl } = bundle;
+  const { claim, timeline, foundPhotoUrl, claimantHandoverOtp } = bundle;
 
   return (
     <div className="space-y-6">
@@ -130,6 +131,15 @@ export default function ClaimDetailPage({ params }: { params: Promise<{ id: stri
         isClaimant={claim.claimantId === user.uid}
         foundPhotoUrl={foundPhotoUrl}
         onSubmitAnswers={handleSubmitAnswers}
+      />
+
+      <HandoverPanel
+        claim={claim}
+        isClaimant={claim.claimantId === user.uid}
+        isFinder={claim.finderId === user.uid}
+        claimantHandoverOtp={claimantHandoverOtp}
+        getIdToken={getIdToken}
+        onUpdated={fetchClaim}
       />
 
       <AgentTimeline events={timeline} />
