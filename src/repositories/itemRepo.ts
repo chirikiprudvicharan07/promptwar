@@ -6,6 +6,7 @@ import type {
   ItemType,
   PublicItemView,
   RecoveryState,
+  RouteStop,
 } from "@/domain/schemas";
 
 export interface StoredItem {
@@ -18,6 +19,7 @@ export interface StoredItem {
   description: string;
   occurredAt: string;
   location: GeoLocation;
+  routeStops?: RouteStop[];
   photo: {
     storagePath: string;
     mimeType: string;
@@ -67,6 +69,7 @@ function docToStoredItem(id: string, data: FirebaseFirestore.DocumentData): Stor
     description: String(data.description ?? ""),
     occurredAt: toIsoString(data.occurredAt),
     location: data.location as GeoLocation,
+    routeStops: Array.isArray(data.routeStops) ? (data.routeStops as RouteStop[]) : undefined,
     photo: (data.photo as StoredItem["photo"]) ?? null,
     publicAttributes: data.publicAttributes as StoredItem["publicAttributes"],
     createdAt: toIsoString(data.createdAt),
@@ -85,6 +88,7 @@ export function toPublicItemView(item: StoredItem, signedUrl: string | null): Pu
     description: item.description,
     occurredAt: item.occurredAt,
     location: item.location,
+    routeStops: item.routeStops,
     photo: item.photo
       ? {
           hasPhoto: item.photo.hasPhoto,

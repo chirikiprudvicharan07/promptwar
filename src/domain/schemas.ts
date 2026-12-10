@@ -41,6 +41,15 @@ export const locationSchema = z.object({
 });
 export type GeoLocation = z.infer<typeof locationSchema>;
 
+export const routeStopSchema = z.object({
+  order: z.number().int().min(1).max(20),
+  label: z.string().trim().min(2).max(200),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  visitedAt: z.string().datetime({ offset: true }),
+});
+export type RouteStop = z.infer<typeof routeStopSchema>;
+
 export const createItemInputSchema = z
   .object({
     type: itemTypeSchema,
@@ -49,6 +58,7 @@ export const createItemInputSchema = z
     description: z.string().trim().min(10).max(2000),
     occurredAt: z.string().datetime({ offset: true }),
     location: locationSchema,
+    routeStops: z.array(routeStopSchema).max(10).optional(),
     photoStoragePath: z.string().trim().min(1).max(400).nullable().optional(),
     photoMimeType: z.enum(["image/jpeg", "image/png", "image/webp"]).nullable().optional(),
   })
@@ -121,6 +131,7 @@ export const publicItemViewSchema = z.object({
   description: z.string(),
   occurredAt: z.string(),
   location: locationSchema,
+  routeStops: z.array(routeStopSchema).optional(),
   photo: z
     .object({
       hasPhoto: z.boolean(),

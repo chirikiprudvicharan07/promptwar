@@ -8,10 +8,12 @@ import {
   type GeoLocation,
   type ItemCategory,
   type ItemType,
+  type RouteStop,
 } from "@/domain/schemas";
 import { compressImageInBrowser } from "@/lib/imageCompression";
 import { useAuth } from "./AuthProvider";
 import { LocationPicker } from "./LocationPicker";
+import { RouteStopsEditor } from "./RouteStopsEditor";
 
 const CATEGORY_LABELS: Record<ItemCategory, string> = {
   ELECTRONICS: "Electronics (phone, laptop, earbuds)",
@@ -46,6 +48,7 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
     lat: 37.7897,
     lng: -122.4014,
   });
+  const [routeStops, setRouteStops] = useState<RouteStop[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
@@ -117,6 +120,7 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
           description,
           occurredAt: isoOccurredAt,
           location,
+          routeStops: type === "LOST" && routeStops.length > 0 ? routeStops : undefined,
           photoStoragePath,
           photoMimeType,
         }),
@@ -297,6 +301,8 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
       </div>
 
       <LocationPicker value={location} onChange={setLocation} />
+
+      {type === "LOST" && <RouteStopsEditor stops={routeStops} onChange={setRouteStops} />}
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
         <p aria-live="polite" className="text-sm font-medium text-slate-700">

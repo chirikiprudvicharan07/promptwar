@@ -88,6 +88,7 @@ export async function reportNewItem(
       description: input.description,
       occurredAt: input.occurredAt,
       location: input.location,
+      ...(input.routeStops && input.routeStops.length > 0 ? { routeStops: input.routeStops } : {}),
       photo: storagePath
         ? {
             storagePath,

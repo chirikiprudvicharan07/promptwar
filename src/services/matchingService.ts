@@ -1,6 +1,7 @@
 import { MATCHING_CONFIG } from "@/config/matching";
 import { NotFoundError } from "@/domain/errors";
 import { evaluateStage1Candidate } from "@/domain/filters";
+import { scoreLocationAlongRoute } from "@/domain/routeScoring";
 import { computeMatchScore, cosineDistanceToSimilarity } from "@/domain/scoring";
 import { assertTransition } from "@/domain/stateMachine";
 import { compareItemsWithGemini } from "@/ai/compareItems";
@@ -50,20 +51,53 @@ export async function runMatchingPipeline(params: RunMatchingParams): Promise<St
     limit: MATCHING_CONFIG.pipeline.vectorSearchLimit,
   });
 
-  // Stage 1: Apply deterministic geo + time-window + active-status filters
+  // Stage 1: Apply deterministic geo/route + time-window + active-status filters
   const stage1Survivors = vectorCandidates
     .map((candidate) => {
       const filterResult = evaluateStage1Candidate(source, candidate.item);
+      const lostItem = source.type === "LOST" ? source : candidate.item;
+      const foundItem = source.type === "FOUND" ? source : candidate.item;
+
+      let effectiveDistKm = filterResult.distanceKm;
+      let effectiveDeltaHours = filterResult.deltaHours;
+      let likelyDropZone: string | null = null;
+      let passed = filterResult.passed;
+
+      if (lostItem.routeStops && lostItem.routeStops.length > 0) {
+        const routeMatch = scoreLocationAlongRoute(
+          foundItem.location,
+          foundItem.occurredAt,
+          lostItem.routeStops
+        );
+        if (
+          routeMatch &&
+          routeMatch.distanceKm <= MATCHING_CONFIG.filters.maxDistanceKm &&
+          source.category === candidate.item.category &&
+          source.type !== candidate.item.type
+        ) {
+          effectiveDistKm = routeMatch.distanceKm;
+          effectiveDeltaHours = routeMatch.deltaHours;
+          likelyDropZone = routeMatch.bestZoneLabel;
+          passed = true;
+        }
+      }
+
       const semanticScore = cosineDistanceToSimilarity(candidate.vectorDistance);
       const preliminary = computeMatchScore({
         semanticScore,
         visualScore: null,
-        distanceKm: filterResult.distanceKm,
-        deltaHours: filterResult.deltaHours,
+        distanceKm: effectiveDistKm,
+        deltaHours: effectiveDeltaHours,
       });
       return {
         candidate: candidate.item,
-        filterResult,
+        filterResult: {
+          ...filterResult,
+          passed,
+          distanceKm: effectiveDistKm,
+          deltaHours: effectiveDeltaHours,
+        },
+        likelyDropZone,
         semanticScore,
         preliminaryTotal: preliminary.total,
       };
@@ -143,6 +177,7 @@ export async function runMatchingPipeline(params: RunMatchingParams): Promise<St
       explanation: comparison.explanation,
       distanceKm: Number(survivor.filterResult.distanceKm.toFixed(2)),
       deltaHours: Number(survivor.filterResult.deltaHours.toFixed(1)),
+      likelyDropZone: survivor.likelyDropZone,
       status: "OPEN",
     });
 

@@ -16,6 +16,7 @@ export interface StoredMatch {
   explanation: string;
   distanceKm: number;
   deltaHours: number;
+  likelyDropZone?: string | null;
   status: MatchStatus;
   createdAt: string;
   updatedAt: string;
@@ -50,6 +51,7 @@ function docToMatch(id: string, data: FirebaseFirestore.DocumentData): StoredMat
     explanation: String(data.explanation ?? ""),
     distanceKm: Number(data.distanceKm ?? 0),
     deltaHours: Number(data.deltaHours ?? 0),
+    likelyDropZone: typeof data.likelyDropZone === "string" ? data.likelyDropZone : null,
     status: (data.status as MatchStatus) ?? "OPEN",
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
