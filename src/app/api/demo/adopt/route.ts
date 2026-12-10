@@ -11,6 +11,10 @@ import { requireAuth } from "@/services/authService";
  */
 export async function POST(request: Request): Promise<NextResponse> {
   try {
+    if (process.env.NODE_ENV === "production") {
+      throw new ForbiddenError("Demo scenario adoption is disabled in production.");
+    }
+
     const env = getServerEnv();
     if (!env.ENABLE_DEMO_ROLE_SWITCH) {
       throw new ForbiddenError("Demo scenario adoption is disabled in this environment.");

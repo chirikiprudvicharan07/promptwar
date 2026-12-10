@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import type { User } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/repositories/supabaseClients";
 import { getClientEnv } from "@/config/env";
+import { isDemoRoleSwitchEnabled, isE2EAuthMockEnabled } from "@/lib/demoAccess";
 
 export type JudgeRole = "LOSER" | "FINDER" | "REVIEWER";
 
@@ -32,8 +33,13 @@ export interface AuthenticatedClientUser {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const playwrightAuthMockEnabled = isE2EAuthMockEnabled(
+  process.env.NODE_ENV,
+  process.env.NEXT_PUBLIC_E2E_AUTH_MOCK === "true"
+);
+
 function resolvePlaywrightMockUser(): AuthenticatedClientUser | null {
-  if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK !== "true" || typeof window === "undefined") {
+  if (!playwrightAuthMockEnabled || typeof window === "undefined") {
     return null;
   }
   const win = window as unknown as {
@@ -56,10 +62,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const env = getClientEnv();
-  const demoRoleSwitchEnabled = env.NEXT_PUBLIC_ENABLE_DEMO_ROLE_SWITCH;
+  const demoRoleSwitchEnabled = isDemoRoleSwitchEnabled(
+    process.env.NODE_ENV,
+    env.NEXT_PUBLIC_ENABLE_DEMO_ROLE_SWITCH
+  );
 
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK === "true") {
+    if (playwrightAuthMockEnabled) {
       let cancelled = false;
       void Promise.resolve().then(() => {
         if (cancelled) return;
@@ -144,7 +153,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const getIdToken = useCallback(async (): Promise<string | null> => {
     if (!user) return null;
-    if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK === "true" && user.accessToken) {
+    if (playwrightAuthMockEnabled && user.accessToken) {
       return user.accessToken;
     }
     const { data, error } = await getSupabaseBrowserClient().auth.getSession();
