@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Lock, MapPin, Calendar, Tag, RefreshCw } from "lucide-react";
 import type { PublicItemView } from "@/domain/schemas";
+import type { SelectedClarifyingQuestion } from "@/domain/bestQuestion";
 import type { StoredMatch } from "@/repositories/matchRepo";
 import { useAuth } from "@/components/AuthProvider";
+import { BestQuestionCard } from "@/components/BestQuestionCard";
 import { MatchCard } from "@/components/MatchCard";
 
 export default function ItemDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -15,6 +17,7 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
   const { user, getIdToken, loading: authLoading } = useAuth();
   const [item, setItem] = useState<PublicItemView | null>(null);
   const [matches, setMatches] = useState<StoredMatch[]>([]);
+  const [clarifyQuestion, setClarifyQuestion] = useState<SelectedClarifyingQuestion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [matchingBusy, setMatchingBusy] = useState(false);
@@ -23,9 +26,10 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
   const loadItemAndMatches = useCallback(async () => {
     const token = await getIdToken();
     const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
-    const [itemRes, matchesRes] = await Promise.all([
+    const [itemRes, matchesRes, clarifyRes] = await Promise.all([
       fetch(`/api/items/${encodeURIComponent(id)}`, { headers }),
       fetch(`/api/items/${encodeURIComponent(id)}/matches`, { headers }),
+      fetch(`/api/items/${encodeURIComponent(id)}/clarify`, { headers }),
     ]);
 
     const itemJson = (await itemRes.json()) as {
@@ -40,6 +44,12 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
     if (matchesRes.ok) {
       const matchesJson = (await matchesRes.json()) as { matches?: StoredMatch[] };
       setMatches(matchesJson.matches ?? []);
+    }
+    if (clarifyRes.ok) {
+      const clarifyJson = (await clarifyRes.json()) as {
+        question?: SelectedClarifyingQuestion;
+      };
+      setClarifyQuestion(clarifyJson.question ?? null);
     }
   }, [id, getIdToken]);
 
@@ -276,6 +286,14 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
         <h2 id="matches-heading" className="text-xl font-bold text-slate-900">
           Candidate Matches ({matches.length})
         </h2>
+        {isOwner && clarifyQuestion?.shouldAsk && (
+          <BestQuestionCard
+            itemId={item.id}
+            question={clarifyQuestion}
+            getIdToken={getIdToken}
+            onReranked={(reranked) => setMatches(reranked)}
+          />
+        )}
         {error && (
           <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">
             {error}
