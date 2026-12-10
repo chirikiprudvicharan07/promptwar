@@ -25,6 +25,11 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
     for (const route of ["/report", "/inbox", "/review"]) {
       await page.goto(route);
       await expect(page.locator("h1")).toBeVisible();
+      if (route === "/report") {
+        await expect(page.getByLabel(/short title/i)).toBeVisible();
+        await expect(page.getByLabel(/place description/i)).toBeVisible();
+        await page.getByRole("button", { name: /open interactive map/i }).click();
+      }
       const axeRoute = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();
