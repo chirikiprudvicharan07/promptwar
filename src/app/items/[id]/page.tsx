@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Lock, MapPin, Calendar, Tag, RefreshCw } from "lucide-react";
 import type { PublicItemView } from "@/domain/schemas";
 import type { StoredMatch } from "@/repositories/matchRepo";
@@ -10,12 +11,14 @@ import { MatchCard } from "@/components/MatchCard";
 
 export default function ItemDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
   const { user, getIdToken, loading: authLoading } = useAuth();
   const [item, setItem] = useState<PublicItemView | null>(null);
   const [matches, setMatches] = useState<StoredMatch[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [matchingBusy, setMatchingBusy] = useState(false);
+  const [claimingMatchId, setClaimingMatchId] = useState<string | null>(null);
 
   const loadItemAndMatches = useCallback(async () => {
     const token = await getIdToken();
@@ -85,6 +88,36 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
       setError(err instanceof Error ? err.message : "Failed to rerun matching.");
     } finally {
       setMatchingBusy(false);
+    }
+  }
+
+  async function handleClaimMatch(matchId: string) {
+    setClaimingMatchId(matchId);
+    setError(null);
+    try {
+      const token = await getIdToken();
+      const res = await fetch("/api/claims", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          matchId,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      });
+      const json = (await res.json()) as {
+        claim?: { id: string };
+        error?: { message: string };
+      };
+      if (!res.ok || !json.claim) {
+        throw new Error(json.error?.message || "Failed to start claim.");
+      }
+      router.push(`/claims/${json.claim.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start claim.");
+      setClaimingMatchId(null);
     }
   }
 
@@ -256,7 +289,13 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
         ) : (
           <div className="space-y-4">
             {matches.map((match) => (
-              <MatchCard key={match.id} match={match} canClaim={match.lostOwnerId === user.uid} />
+              <MatchCard
+                key={match.id}
+                match={match}
+                canClaim={match.lostOwnerId === user.uid}
+                claiming={claimingMatchId === match.id}
+                onClaim={(matchId) => void handleClaimMatch(matchId)}
+              />
             ))}
           </div>
         )}

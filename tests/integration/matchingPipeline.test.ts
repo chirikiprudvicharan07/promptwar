@@ -55,6 +55,10 @@ vi.mock("@/repositories/matchRepo", async () => {
   };
 });
 
+vi.mock("@/services/notificationService", () => ({
+  sendUserNotification: vi.fn().mockResolvedValue({ id: "notif-1" }),
+}));
+
 import { runMatchingPipeline } from "@/services/matchingService";
 import { POST as postRerunMatch } from "@/app/api/items/[id]/matches/route";
 

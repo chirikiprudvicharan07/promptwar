@@ -13,6 +13,7 @@ import {
 import { listMatchesForItem, upsertMatch, type StoredMatch } from "@/repositories/matchRepo";
 import { downloadImageBytes } from "@/repositories/storageRepo";
 import { assertOwnership, assertParticipant } from "./authService";
+import { sendUserNotification } from "./notificationService";
 import { enforceRateLimit } from "./rateLimitService";
 
 export interface RunMatchingParams {
@@ -146,6 +147,25 @@ export async function runMatchingPipeline(params: RunMatchingParams): Promise<St
     });
 
     persistedMatches.push(storedMatch);
+
+    await Promise.all([
+      sendUserNotification({
+        userId: lost.ownerId,
+        type: "MATCH_FOUND",
+        title: "Potential match found!",
+        body: `A found item matched "${lost.title}" (${Math.round(scores.total * 100)}% confidence).`,
+        itemId: lost.id,
+        matchId: storedMatch.id,
+      }),
+      sendUserNotification({
+        userId: found.ownerId,
+        type: "MATCH_FOUND",
+        title: "Potential owner match found!",
+        body: `A lost report matched "${found.title}" (${Math.round(scores.total * 100)}% confidence).`,
+        itemId: found.id,
+        matchId: storedMatch.id,
+      }),
+    ]);
 
     if (candidate.status === "REPORTED" || candidate.status === "MATCHING") {
       await updateItemStatus(candidate.id, "MATCH_FOUND");
