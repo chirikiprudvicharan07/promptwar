@@ -44,6 +44,25 @@ export function GuidedDemoPanel() {
         generated AI results. Nothing is written to the database.
       </p>
 
+      <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+        <h3 className="text-sm font-semibold text-slate-900">Sample demo identities</h3>
+        <p className="mt-1 text-xs text-slate-600">
+          These reserved example.com addresses are fictional labels for the walkthrough, not login
+          accounts or credentials.
+        </p>
+        <ul className="mt-2 grid gap-2 text-sm text-slate-800 sm:grid-cols-3">
+          <li>
+            Owner: <code>owner@demo.example.com</code>
+          </li>
+          <li>
+            Finder: <code>finder@demo.example.com</code>
+          </li>
+          <li>
+            Reviewer: <code>reviewer@demo.example.com</code>
+          </li>
+        </ul>
+      </div>
+
       <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {DEMO_STEPS.map((item, index) => {
           const Icon = item.icon;

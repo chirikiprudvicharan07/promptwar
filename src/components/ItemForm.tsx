@@ -61,7 +61,6 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
     setError(null);
 
     if (!user) {
-      setError("Please sign in with Google before submitting a report.");
       return;
     }
 

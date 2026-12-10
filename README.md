@@ -201,3 +201,4 @@ npm run build          # Next.js production standalone build
 - **Vector Search Index Dependency:** Similarity search requires the migration's pgvector extension and HNSW index to be applied to the Supabase database.
 - **Live Key Requirement:** Real AI extraction, embeddings, Google OAuth, Supabase database/storage/realtime, and Map rendering require valid project credentials in `.env.local` or Secret Manager; automated tests mock external services at the adapter/network boundary for deterministic CI execution.
 - **Push notifications:** Browser push/FCM has been retired; inbox notifications are delivered in-app through Supabase Realtime.
+- **Read-only judge demo:** The homepage shows fictional owner/finder/reviewer identities using reserved `example.com` addresses. These are labels only—not Supabase accounts or login credentials—and the walkthrough makes no database writes.
