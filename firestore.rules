@@ -1,0 +1,73 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Public item catalog metadata (never contains private marks, serial numbers, or raw found photos)
+    match /items/{itemId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+
+      // Hidden attributes & unredacted found-item photo path (Admin SDK only)
+      match /private/{docId} {
+        allow read, write: if false;
+      }
+    }
+
+    // Matches are readable only by the lost owner or found owner
+    match /matches/{matchId} {
+      allow read: if isSignedIn()
+        && (resource.data.lostOwnerId == request.auth.uid
+            || resource.data.foundOwnerId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // Claims are readable only by the claimant or finder
+    match /claims/{claimId} {
+      allow read: if isSignedIn()
+        && (resource.data.claimantId == request.auth.uid
+            || resource.data.finderId == request.auth.uid);
+      allow create, update, delete: if false;
+
+      // Expected challenge answers and OTP hashes are strictly server-only
+      match /private/{docId} {
+        allow read, write: if false;
+      }
+
+      // Agent activity timeline is readable by claim participants
+      match /agentEvents/{eventId} {
+        allow read: if isSignedIn()
+          && (get(/databases/$(database)/documents/claims/$(claimId)).data.claimantId == request.auth.uid
+              || get(/databases/$(database)/documents/claims/$(claimId)).data.finderId == request.auth.uid);
+        allow write: if false;
+      }
+    }
+
+    // Real-time in-app notification inbox
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool;
+      allow create, delete: if false;
+    }
+
+    // User profile & FCM token registration (no cross-user PII exposure)
+    match /users/{userId} {
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['displayName', 'fcmTokens', 'demoRolePreference', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
