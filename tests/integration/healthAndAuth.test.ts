@@ -20,11 +20,25 @@ describe("Phase 1 API routes", () => {
     const body = (await res.json()) as {
       status: string;
       models: { flash: string; embedding: string; embeddingDimensions: number };
+      capabilities: {
+        authenticationConfigured: boolean;
+        supabaseServerConfigured: boolean;
+        itemSchemaReady: boolean;
+        geminiConfigured: boolean;
+        reportSubmissionReady: boolean;
+      };
     };
     expect(body.status).toBe("ok");
     expect(body.models.flash).not.toContain("2.5-flash");
     expect(body.models.embedding).toBe("gemini-embedding-2");
     expect(body.models.embeddingDimensions).toBe(768);
+    expect(body.capabilities).toEqual({
+      authenticationConfigured: expect.any(Boolean),
+      supabaseServerConfigured: false,
+      itemSchemaReady: false,
+      geminiConfigured: false,
+      reportSubmissionReady: false,
+    });
   });
 
   it("GET /api/auth/session rejects missing bearer token with 401", async () => {

@@ -2,9 +2,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 test.describe("Phase 1 UI & Accessibility Smoke", () => {
-  test("shows demo personas without login prompts and keeps reports read-only", async ({
-    page,
-  }) => {
+  test("shows demo personas and requires a real account to submit reports", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("banner").getByText("owner@demo.example.com")).toBeVisible();
     await expect(page.getByRole("main").getByText("owner@demo.example.com")).toBeVisible();
@@ -18,9 +16,63 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
     await expect(page.getByRole("banner").getByText("finder@demo.example.com")).toBeVisible();
 
     await page.goto("/report?type=LOST");
-    await expect(page.getByText(/read-only demo: reports are not submitted/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Read-Only Demo" })).toBeDisabled();
+    await expect(
+      page.getByText(/live submissions are unavailable on this deployment/i)
+    ).toBeVisible();
+    await expect(
+      page.getByText(/live report submission is not configured on this deployment/i)
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Backend Setup Required" })).toBeDisabled();
     await expect(page.getByRole("button", { name: /sign in with google/i })).toHaveCount(0);
+
+    await page.goto("/auth?next=%2Freport");
+    await expect(page.getByRole("heading", { name: "Account access" })).toBeVisible();
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(page.getByLabel("Password")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
+  });
+
+  test("completes the clearly labeled simulated recovery walkthrough", async ({ page }) => {
+    const apiRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.startsWith("/api/")) {
+        apiRequests.push(request.url());
+      }
+    });
+
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: "Interactive Judge Walkthrough" })
+    ).toBeVisible();
+    await expect(
+      page.getByText(/does not call AI, access the database, create reports/i)
+    ).toBeVisible();
+    await page.getByRole("button", { name: /run sample match/i }).click();
+
+    await page.getByLabel("What was inside the wallet?").fill("I don't know");
+    await page.getByRole("button", { name: /check sample answer/i }).click();
+    await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toContainText(
+      /sample answer does not match/i
+    );
+
+    await page.getByLabel("What was inside the wallet?").fill("Green metro card");
+    await page.getByRole("button", { name: /check sample answer/i }).click();
+    await expect(page.getByRole("heading", { name: "Fraud review" })).toBeVisible();
+    await expect(page.getByRole("status")).toContainText(/sample ownership verified/i);
+
+    await page.getByRole("button", { name: /continue to sample handover/i }).click();
+    await page.getByLabel("Sample one-time code").fill("000000");
+    await page.getByRole("button", { name: /confirm sample handover/i }).click();
+    await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toContainText(
+      /sample code is incorrect/i
+    );
+
+    await page.getByLabel("Sample one-time code").fill("482910");
+    await page.getByRole("button", { name: /confirm sample handover/i }).click();
+    await expect(page.getByRole("heading", { name: "Sample recovery complete" })).toBeVisible();
+    await page.getByRole("button", { name: /replay walkthrough/i }).click();
+    await expect(page.getByRole("button", { name: /run sample match/i })).toBeVisible();
+    expect(apiRequests).toEqual([]);
   });
 
   test("GPS selection uses a fresh high-accuracy fix and shows its reported accuracy", async ({
@@ -73,7 +125,7 @@ test.describe("Phase 1 UI & Accessibility Smoke", () => {
       .analyze();
     expect(axeHome.violations).toEqual([]);
 
-    for (const route of ["/report", "/inbox", "/review"]) {
+    for (const route of ["/report", "/auth", "/inbox", "/review"]) {
       await page.goto(route);
       await expect(page.locator("h1")).toBeVisible();
       if (route === "/report") {

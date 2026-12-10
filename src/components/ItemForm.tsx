@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Upload, Loader2, AlertCircle } from "lucide-react";
 import {
@@ -55,12 +56,50 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [reportSubmissionReady, setReportSubmissionReady] = useState<boolean | null>(null);
+  const [backendStatusMessage, setBackendStatusMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/health")
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Backend status check failed (${response.status}).`);
+        }
+        return (await response.json()) as {
+          capabilities?: { reportSubmissionReady?: boolean };
+        };
+      })
+      .then((health) => {
+        if (!active) return;
+        const ready = health.capabilities?.reportSubmissionReady === true;
+        setReportSubmissionReady(ready);
+        if (!ready) {
+          setBackendStatusMessage(
+            "Live report submission is not configured on this deployment. The Supabase server credentials, database migration, and Gemini API key must be set up first."
+          );
+        }
+      })
+      .catch((statusError: unknown) => {
+        if (!active) return;
+        setReportSubmissionReady(false);
+        setBackendStatusMessage(
+          statusError instanceof Error
+            ? `${statusError.message} Reports are disabled until backend status can be confirmed.`
+            : "Backend status could not be confirmed. Reports are disabled until it can be checked."
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
-    if (!user) {
+    if (!user || reportSubmissionReady !== true) {
       return;
     }
 
@@ -161,10 +200,28 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
         >
           <span>
-            Read-only demo: reports are not submitted. Use the sample personas on the homepage to
-            explore the walkthrough.
+            {reportSubmissionReady === false
+              ? "Live submissions are unavailable on this deployment. Try the interactive walkthrough on the homepage."
+              : "Sign in or create an account to submit a report. Demo personas are examples only."}
           </span>
+          {reportSubmissionReady !== false && (
+            <Link
+              href={`/auth?next=${encodeURIComponent("/report")}`}
+              className="rounded-md bg-amber-800 px-3 py-1.5 font-semibold text-white hover:bg-amber-900"
+            >
+              Sign in to submit
+            </Link>
+          )}
         </div>
+      )}
+
+      {reportSubmissionReady === false && (
+        <p
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          {backendStatusMessage}
+        </p>
       )}
 
       {error && (
@@ -178,7 +235,7 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
       )}
 
       <VoiceRecorderPanel
-        disabled={!user || submitting}
+        disabled={!user || submitting || reportSubmissionReady !== true}
         getIdToken={getIdToken}
         onTranscribed={(ext) => {
           setType(ext.type);
@@ -334,7 +391,7 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
         </p>
         <button
           type="submit"
-          disabled={submitting || !user}
+          disabled={submitting || !user || reportSubmissionReady !== true}
           className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:bg-slate-400"
         >
           {submitting ? (
@@ -345,7 +402,17 @@ export function ItemForm({ initialType = "LOST" }: ItemFormProps) {
           ) : (
             <Upload className="h-4 w-4" aria-hidden="true" />
           )}
-          <span>{submitting ? "Processing…" : user ? "Submit Report" : "Read-Only Demo"}</span>
+          <span>
+            {submitting
+              ? "Processing…"
+              : reportSubmissionReady === null
+                ? "Checking Backend…"
+                : reportSubmissionReady
+                  ? user
+                    ? "Submit Report"
+                    : "Sign in to Submit"
+                  : "Backend Setup Required"}
+          </span>
         </button>
       </div>
     </form>

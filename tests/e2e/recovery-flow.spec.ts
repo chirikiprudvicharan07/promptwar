@@ -93,6 +93,17 @@ test.describe("Full Recovery Lifecycle E2E (with failure cases & WCAG 2.2 AA)", 
       const url = new URL(req.url());
       const path = url.pathname;
 
+      if (path === "/api/health" && req.method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            status: "ok",
+            capabilities: { reportSubmissionReady: true },
+          }),
+        });
+      }
+
       if (path === "/api/uploads" && req.method() === "POST") {
         return route.fulfill({
           status: 201,

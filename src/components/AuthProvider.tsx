@@ -15,6 +15,11 @@ interface AuthContextValue {
   setActiveRole: (role: JudgeRole) => void;
   demoRoleSwitchEnabled: boolean;
   signOutUser: () => Promise<void>;
+  signInWithPassword: (email: string, password: string) => Promise<void>;
+  signUpWithPassword: (
+    email: string,
+    password: string
+  ) => Promise<{ requiresEmailConfirmation: boolean }>;
   getIdToken: () => Promise<string | null>;
   authError: string | null;
 }
@@ -102,6 +107,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) setAuthError(error.message);
   }
 
+  async function signInWithPassword(email: string, password: string): Promise<void> {
+    setAuthError(null);
+    if (!configured) {
+      throw new Error("Supabase is not configured. Add the public Supabase URL and key.");
+    }
+    const { error } = await getSupabaseBrowserClient().auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) {
+      setAuthError(error.message);
+      throw error;
+    }
+  }
+
+  async function signUpWithPassword(
+    email: string,
+    password: string
+  ): Promise<{ requiresEmailConfirmation: boolean }> {
+    setAuthError(null);
+    if (!configured) {
+      throw new Error("Supabase is not configured. Add the public Supabase URL and key.");
+    }
+    const { data, error } = await getSupabaseBrowserClient().auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: `${window.location.origin}/auth` },
+    });
+    if (error) {
+      setAuthError(error.message);
+      throw error;
+    }
+    return { requiresEmailConfirmation: !data.session };
+  }
+
   const getIdToken = useCallback(async (): Promise<string | null> => {
     if (!user) return null;
     if (process.env.NEXT_PUBLIC_E2E_AUTH_MOCK === "true" && user.accessToken) {
@@ -122,6 +162,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setActiveRole,
         demoRoleSwitchEnabled,
         signOutUser,
+        signInWithPassword,
+        signUpWithPassword,
         getIdToken,
         authError,
       }}

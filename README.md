@@ -164,18 +164,20 @@ npm run build          # Next.js production standalone build
 
 ### 3. Supabase Project Setup
 
-1. Create a Supabase project and configure Google under **Authentication → Providers**. Add the local and deployed app URLs to the provider's authorized redirect URLs.
+1. Create a Supabase project and enable **Authentication → Providers → Email**. Set a secure password policy and add the local and deployed app URLs (including `/auth`) to the allowed redirect URLs.
 2. Apply the schema and policies:
    ```bash
    npx supabase link --project-ref <project-ref>
    npx supabase db push
    ```
-3. Configure the project's URL, public anon key, and server-only service-role key in `.env.local` using `.env.example` as the template. Never expose the service-role key to browser code.
-4. Seed realistic demo cases (1 clear match, 1 near miss, 1 fraudulent claim):
+3. Configure the project's URL, public anon/publishable key, server-only service-role key, Gemini API key, and a random `APP_SECRET_PEPPER` in `.env.local` using `.env.example` as the template. Never expose the service-role key, Gemini key, or pepper to browser code. Production requires `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, and `APP_SECRET_PEPPER` in addition to the public Supabase URL/key.
+   For Vercel, add those four server-only variables under **Project Settings → Environment Variables** for Production (and Preview if needed). The public URL/key are already configured for this project; do not replace them with service-role secrets.
+4. Create an account with the email/password form in the app to submit real reports. If email confirmation is enabled, verify the address before signing in. The service-role key and Gemini API key must be configured on the server for storage, extraction, embeddings, and database writes.
+5. Seed realistic demo cases (1 clear match, 1 near miss, 1 fraudulent claim):
    ```bash
    SEED_LOSER_UID=<uid> SEED_FINDER_UID=<uid> npm run seed
    ```
-   The homepage includes a **read-only judge walkthrough** with Owner, Finder, and Reviewer sample personas. These personas are illustrative labels only, not accounts; this deployment does not expose a sign-in flow or write demo data.
+   The homepage includes a **judge walkthrough** with Owner, Finder, and Reviewer sample personas. These personas are illustrative labels only, not accounts; create real Supabase users for database-backed reports.
 
 ### 4. Google Cloud Run & Secret Manager Deployment
 
@@ -198,6 +200,6 @@ npm run build          # Next.js production standalone build
 
 - **In-Memory Rate Limiter:** `rateLimitService.ts` uses an in-process sliding window per Cloud Run container instance. For multi-instance strict global throttling at scale, back it with Redis/Memorystore or Cloud Armor.
 - **Vector Search Index Dependency:** Similarity search requires the migration's pgvector extension and HNSW index to be applied to the Supabase database.
-- **Live Key Requirement:** Real AI extraction, embeddings, Google OAuth, and Supabase database/storage/realtime require valid project credentials in `.env.local` or Secret Manager; map tiles are served by OpenStreetMap and require network access but no app API key. Automated tests mock external services at the adapter/network boundary for deterministic CI execution.
+- **Live Key Requirement:** Real AI extraction, embeddings, and Supabase database/storage/realtime require valid project credentials in `.env.local`, Vercel environment variables, or Secret Manager; map tiles are served by OpenStreetMap and require network access but no app API key. Automated tests mock external services at the adapter/network boundary for deterministic CI execution.
 - **Push notifications:** Browser push/FCM has been retired; inbox notifications are delivered in-app through Supabase Realtime.
-- **Read-only judge demo:** The homepage shows fictional owner/finder/reviewer identities using reserved `example.com` addresses. Choose a persona in the header to change the displayed sample email. These are labels only—not Supabase accounts or login credentials—and the walkthrough makes no database writes.
+- **Judge demo personas:** The homepage shows fictional owner/finder/reviewer identities using reserved `example.com` addresses. Choose a persona in the header to change the displayed sample email. These are labels only—not Supabase accounts or login credentials.
